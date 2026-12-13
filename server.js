@@ -1,6 +1,9 @@
 // GRIDBOUND server: no dependencies. Run: node server.js  (then open http://localhost:3000)
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
-const PORT=process.env.PORT||3000, DIR=process.env.DATA_DIR||__dirname, FILE=path.join(DIR,'gridbound-data.json');
+const PORT=process.env.PORT||3000, DIR=process.env.DATA_DIR||process.env.RAILWAY_VOLUME_MOUNT_PATH||__dirname, FILE=path.join(DIR,'gridbound-data.json');
+try{fs.mkdirSync(DIR,{recursive:true})}catch(e){}
+if(DIR===__dirname&&process.env.RAILWAY_ENVIRONMENT_NAME)console.warn('WARNING: no volume attached. Accounts and games will be erased on every deploy. Add a Railway volume (see README) to keep them.');
+else console.log('Saving data to '+FILE);
 let db={users:{},sessions:{},games:[],chats:{}};
 try{db=Object.assign(db,JSON.parse(fs.readFileSync(FILE,'utf8')))}catch(e){}
 let t=null;const save=()=>{clearTimeout(t);t=setTimeout(()=>{try{fs.writeFileSync(FILE+'.tmp',JSON.stringify(db));fs.renameSync(FILE+'.tmp',FILE)}catch(e){console.error('save failed',e)}},300)};
