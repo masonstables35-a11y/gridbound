@@ -88,7 +88,7 @@ async function api(req,res,p,url){
    return send(res,200,{ok:1});
   }
   if(m[2]==='servers'){
-   if(M==='GET')return send(res,200,{servers:[...rooms.values()].filter(r=>r.gameId===g.id).map(r=>({id:r.id,host:r.host,players:r.clients.size,max:r.max}))});
+   if(M==='GET')return send(res,200,{servers:[...rooms.values()].filter(r=>r.gameId===g.id).map(r=>({id:r.id,host:r.host,players:r.clients.size,max:r.max,names:[...r.clients].map(c=>c.name)}))});
    if(M==='POST'){
     if(!u)return fail(res,401,'Log in to start a server.');
     if(!(g.code||g.world))return fail(res,400,'This game has no playable content yet.');

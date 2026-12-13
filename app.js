@@ -11,6 +11,8 @@ const plays=n=>`${n} ${n===1?'play':'plays'}`;
 const gcard=g=>`<div class="card" tabindex="0" role="link" data-game="${g.id}"><div class="thumb">${esc(g.name[0])}</div><b>${esc(g.name)}</b><small>${plays(g.plays)}</small></div>`;
 const none=t=>`<p class="empty">${t}</p>`;
 const needLogin=()=>panel('Log in required',`<p>Log in or create an account to use this page.</p><a class="btn" href="#signup">Sign up</a> <a class="btn" href="#login">Log in</a>`);
+const srvHtml=l=>l.length?l.map(s=>`<div class="row"><div class="grow"><b>${esc(s.host)}'s server</b><br><small>${s.players} of ${s.max} players${s.names&&s.names.length?': '+s.names.map(esc).join(', '):''}</small></div>${s.players>=s.max?'<span>Full</span>':`<button class="btn small" data-join="${esc(s.id)}">Join</button>`}</div>`).join(''):none('No servers are running right now. Start one and other players can join you.');
+const serversPanel=(g,sv)=>g.playable?panel('Public servers',`<div id="srv">${srvHtml(sv)}</div><p><button class="btn green" data-host="1">Start a new server</button> <small>Up to 8 players per server. You need to be logged in.</small></p>`):'';
 const grid=l=>`<div class="grid">${l.map(gcard).join('')}</div>`;
 
 const R={
@@ -29,8 +31,9 @@ async discover(){
  return panel('Discover'+(q?` &ndash; "${esc(q)}"`:''),l.length?grid(l):none(q?'No games match your search.':'No games have been published yet.'))},
 async game(id){
  let g;try{g=cur=(await api('GET','games/'+id)).game}catch(e){return panel('Not found',none(esc(e.message)))}
+ let sv=[];if(g.playable)try{sv=(await api('GET','games/'+id+'/servers')).servers}catch(e){}
  return panel(esc(g.name),`<div class="feat"><div class="thumb">${esc(g.name[0])}</div><div class="info"><p>${esc(g.desc)}</p><p>By ${esc(g.by)} &middot; ${esc(g.genre)}</p><div class="stats"><span>${plays(g.plays)}</span></div></div><button class="play" data-play="1">PLAY</button></div><div id="stage"></div>
- <p>${g.mine?'<button class="btn small" data-del="'+g.id+'">Delete my game</button> ':''}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)},
+ <p>${g.mine?'<button class="btn small" data-del="'+g.id+'">Delete my game</button> ':''}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv)},
 async create(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
@@ -69,10 +72,10 @@ async login(){
  <button class="btn">Log in</button> <a href="#signup">Create an account</a></form>`)}
 };
 
-let ws=null,state={you:'Guest',players:[]};
+let ws=null,net=null,state={you:'Guest',players:[]};
 const frameEl=()=>document.querySelector('.player');
 const toGame=m=>{const f=frameEl();if(f&&f.contentWindow)f.contentWindow.postMessage(m,'*')};
-function leave(){if(ws){const s=ws;ws=null;try{s.close()}catch(e){}}}
+function leave(){net=null;if(ws){const s=ws;ws=null;try{s.close()}catch(e){}}}
 window.addEventListener('message',e=>{
  const f=frameEl();if(!f||e.source!==f.contentWindow)return;const d=e.data||{};
  if(d.type==='gb:ready')toGame({type:'gb:init',you:state.you,players:state.players});
@@ -86,9 +89,18 @@ function mount(room){
 }
 function solo(){
  if(!cur.playable)return $('#stage').innerHTML=none('This game has no playable content yet.');
- if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest'});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
+ if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
  leave();state={you:user?user.name:'Guest',players:[user?user.name:'Guest']};mount(false);
  api('POST','games/'+cur.id+'/play').catch(()=>{});
+}
+function mountWorld(m){
+ $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
+ const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
+ net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,net:{players:m.players,send},onStop:()=>{leave();render()}});
+}
+async function refreshServers(){
+ const b=$('#srv');if(!b||!cur||ws)return;
+ try{b.innerHTML=srvHtml((await api('GET','games/'+cur.id+'/servers')).servers)}catch(e){}
 }
 function join(id){
  if(!user)return go('login');
@@ -96,10 +108,10 @@ function join(id){
  leave();
  const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+id);
  s.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.type==='init'){state={you:m.you,players:m.players};mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}
-  else if(m.type==='join'){state.players.push(m.player);toGame({type:'gb:join',player:m.player})}
-  else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);toGame({type:'gb:leave',player:m.player})}
-  else if(m.type==='msg')toGame({type:'gb:msg',from:m.from,data:m.data})
+  if(m.type==='init'){state={you:m.you,players:m.players};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
+  else if(m.type==='join'){state.players.push(m.player);if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
+  else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player);else toGame({type:'gb:leave',player:m.player})}
+  else if(m.type==='msg'){if(net)net.msg(m.from,m.data);else toGame({type:'gb:msg',from:m.from,data:m.data})}
   else if(m.type==='chat'){const c=$('#rc');if(c){const p=document.createElement('p');p.innerHTML='<b>'+esc(m.from)+':</b> '+esc(m.text);c.appendChild(p);c.scrollTop=c.scrollHeight}}
   else if(m.type==='error')toast(m.error)};
  s.onclose=()=>{if(ws===s){ws=null;toast('Disconnected from the server.')}};
@@ -118,6 +130,7 @@ async function render(){
  view.innerHTML=h;wire();window.scrollTo(0,0);
  if(r==='workshop'&&window.Workshop)Workshop.mount($('#ws-host'));
  if(chatWith){loadChat();poll=setInterval(loadChat,3000)}
+ if(r==='game'&&cur)poll=setInterval(refreshServers,5000);
 }
 const go=h=>{location.hash=h};
 async function loadChat(){

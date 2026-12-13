@@ -542,6 +542,19 @@ function stopPlay(silent){
  H.host.innerHTML='';
  if(!silent&&H.opt.onStop)H.opt.onStop();
 }
+function makeAvatar(T,body,limb){
+ const av=new T.Group(),bx=(wd,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(wd,h,d),new T.MeshStandardMaterial({color:c,roughness:.6}));m.position.set(x,y,0);m.castShadow=true;av.add(m)};
+ bx(1.8,2,1,body,0,2.7);bx(.8,1.7,.9,0x27408b,-.5,.85);bx(.8,1.7,.9,0x27408b,.5,.85);bx(.6,1.9,.8,limb,-1.25,2.7);bx(.6,1.9,.8,limb,1.25,2.7);
+ const head=new T.Mesh(new T.SphereGeometry(.65,20,14),new T.MeshStandardMaterial({color:limb,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
+ return av;
+}
+function nameTag(T,name){
+ const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');
+ x.font='bold 34px "Trebuchet MS",Verdana,sans-serif';x.textAlign='center';x.textBaseline='middle';x.lineWidth=7;x.strokeStyle='rgba(10,36,88,.9)';
+ const t=String(name).slice(0,20);x.strokeText(t,128,34);x.fillStyle='#fff';x.fillText(t,128,34);
+ const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false}));
+ s.scale.set(8,2,1);s.position.y=6.6;s.renderOrder=5;return s;
+}
 function play(host,world,opt){
  stopPlay();opt=opt||{};host.innerHTML='';
  const T=window.THREE;
@@ -561,10 +574,7 @@ function play(host,world,opt){
  const s2=sun.shadow.camera;s2.left=s2.bottom=-90;s2.right=s2.top=90;s2.near=1;s2.far=300;sc.add(sun,sun.target);
  const cam=new T.PerspectiveCamera(65,1,.1,1500);
  const G=geometries(T),cols=[];let spawn=null;
- // avatar: a simple blocky character
- const av=new T.Group(),bx=(w,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:c,roughness:.6}));m.position.set(x,y,0);m.castShadow=true;av.add(m)};
- bx(1.8,2,1,0x2f7bff,0,2.7);bx(.8,1.7,.9,0x27408b,-.5,.85);bx(.8,1.7,.9,0x27408b,.5,.85);bx(.6,1.9,.8,0xffd23f,-1.25,2.7);bx(.6,1.9,.8,0xffd23f,1.25,2.7);
- const head=new T.Mesh(new T.SphereGeometry(.65,20,14),new T.MeshStandardMaterial({color:0xffd23f,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
+ const av=makeAvatar(T,0x2f7bff,0xffd23f);
  av.visible=false;sc.add(av);
  const pos=new T.Vector3();let sp=[0,4,0];
  let vy=0,grounded=false,face=0;const respawn=()=>{pos.set(sp[0],sp[1],sp[2]);vy=0};
@@ -620,15 +630,33 @@ function play(host,world,opt){
  lis(cv,'pointerup',()=>{drag=null});lis(cv,'contextmenu',e=>e.preventDefault());
  lis(cv,'wheel',e=>{e.preventDefault();cm.dist=clamp(cm.dist*Math.exp(e.deltaY*.001),6,80)},{passive:false});
 
+ // live multiplayer: other players are shown as orange avatars with name tags
+ const net=opt.net,remotes=new Map();let names=net?net.players.slice():[],started=false,lastSent='',netAcc=0;
+ const sendState=force=>{
+  if(!net||!started)return;
+  const s={x:+pos.x.toFixed(2),y:+pos.y.toFixed(2),z:+pos.z.toFixed(2),r:+av.rotation.y.toFixed(2)},j=JSON.stringify(s);
+  if(!force&&j===lastSent)return;lastSent=j;net.send(s);
+ };
+ const onMsg=(from,d)=>{
+  if(!d||typeof d!=='object')return;
+  const x=+d.x,y=+d.y,z=+d.z,rr=+d.r;if(!(isFinite(x)&&isFinite(y)&&isFinite(z)&&isFinite(rr)))return;
+  let o=remotes.get(from);
+  if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);g.add(nameTag(T,from));g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
+  o.t=[clamp(x,-5000,5000),clamp(y,-1000,5000),clamp(z,-5000,5000)];o.r=rr;
+ };
+ const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true)};
+ const onLeave=n=>{names=names.filter(x=>x!==n);const o=remotes.get(n);if(o){sc.remove(o.g);remotes.delete(n)}};
+
  // pause menu and leaderboard
  let menuOpen=false;
- const menu=el('div','wsm'),card=el('div','wsm-card');menu.hidden=true;card.appendChild(el('h3','','Menu'));
+ const menu=el('div','wsm'),card=el('div','wsm-card');menu.hidden=true;card.appendChild(el('h3','','Menu'));const plist=el('p','wsm-players');if(net)card.appendChild(plist);
  const mbtn=(t,fn,cls)=>{const b=el('button','btn '+(cls||''),t);b.type='button';b.onclick=fn;card.appendChild(b)};
  mbtn('Resume',()=>toggleMenu(false),'green');mbtn('Respawn',()=>{respawn();toggleMenu(false)});mbtn('Leave game',()=>stopPlay());
  card.appendChild(el('p','wsm-ver','Workshop build '+BUILD));
  menu.appendChild(card);host.appendChild(menu);
  function toggleMenu(v){
   menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;
+  if(menuOpen&&net)plist.textContent='On this server ('+names.length+'): '+names.join(', ');
   if(menuOpen){for(const k in keys)delete keys[k];card.querySelector('button').focus()}else cv.focus({preventScroll:true});
  }
  mb.onclick=()=>toggleMenu();
@@ -652,7 +680,7 @@ function play(host,world,opt){
  cv.focus({preventScroll:true});
 
  function begin(){
-  respawn();av.visible=true;hint.style.visibility='visible';
+  respawn();av.visible=true;started=true;hint.style.visibility='visible';
   if(opt.gameId&&opt.you&&opt.you!=='Guest'){ // count time played for the leaderboard
    const ping=()=>{if(!document.hidden)fetch('/api/games/'+opt.gameId+'/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})};
    ping();H.iv=setInterval(ping,30000);
@@ -662,6 +690,10 @@ function play(host,world,opt){
    H.raf=requestAnimationFrame(loop);acc+=Math.min(.1,(now-last)/1000);last=now;
    let n=0;while(acc>=STEP&&n<6){step(STEP);acc-=STEP;n++}if(n===6)acc=0;
    av.position.copy(pos);let da=face-av.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));av.rotation.y+=da*.25;
+   if(net){
+    netAcc+=1/60;if(netAcc>=1/15){netAcc=0;sendState()}
+    for(const o of remotes.values()){const p=o.g.position;p.x+=(o.t[0]-p.x)*.3;p.y+=(o.t[1]-p.y)*.3;p.z+=(o.t[2]-p.z)*.3;let dr=o.r-o.g.rotation.y;dr=Math.atan2(Math.sin(dr),Math.cos(dr));o.g.rotation.y+=dr*.3}
+   }
    const cp=Math.cos(cm.pitch),ty=pos.y+3.2;
    cam.position.set(pos.x+cm.dist*cp*Math.sin(cm.yaw),ty+cm.dist*Math.sin(cm.pitch),pos.z+cm.dist*cp*Math.cos(cm.yaw));
    cam.lookAt(pos.x,ty,pos.z);sun.position.set(pos.x+60,100,pos.z+40);sun.target.position.copy(pos);
@@ -698,7 +730,7 @@ function play(host,world,opt){
   ov.classList.add('out');H.timers.push(setTimeout(()=>ov.remove(),450));
   begin();
  })();
- return {stop:()=>stopPlay(true)};
+ return {stop:()=>stopPlay(true),join:onJoin,leave:onLeave,msg:onMsg};
 }
 function testPlay(){
  if(S.playing)return;
