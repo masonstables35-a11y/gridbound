@@ -1,7 +1,7 @@
 // GRIDBOUND server: no dependencies. Run: node server.js  (then open http://localhost:3000)
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const PORT=process.env.PORT||3000, DIR=process.env.DATA_DIR||process.env.RAILWAY_VOLUME_MOUNT_PATH||__dirname, FILE=path.join(DIR,'gridbound-data.json');
-try{fs.mkdirSync(DIR,{recursive:true})}catch(e){}
+try{fs.mkdirSync(path.join(DIR,'thumbs'),{recursive:true})}catch(e){}
 if(DIR===__dirname&&process.env.RAILWAY_ENVIRONMENT_NAME)console.warn('WARNING: no volume attached. Accounts and games will be erased on every deploy. Add a Railway volume (see README) to keep them.');
 else console.log('Saving data to '+FILE);
 let db={users:{},sessions:{},games:[],chats:{}};
@@ -16,13 +16,20 @@ const send=(res,c,o,h={})=>{res.writeHead(c,Object.assign({'Content-Type':'appli
 const fail=(res,c,m)=>send(res,c,{error:m});
 const cookie=req=>Object.fromEntries((req.headers.cookie||'').split(';').map(s=>s.trim().split('=')).filter(x=>x[0]));
 const me=req=>{const l=db.sessions[cookie(req).gb];return l&&db.users[l]?db.users[l]:null};
-const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!(g.code||g.world),kind:g.world?'workshop':'html'});
+const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!(g.code||g.world),kind:g.world?'workshop':'html',thumb:!!g.thumb,tv:g.thumbAt||0});
 const ckey=(a,b)=>[a.toLowerCase(),b.toLowerCase()].sort().join('|');
 const mutual=(u,n)=>{const o=db.users[n.toLowerCase()];return !!o&&u.friends.includes(o.name)&&o.friends.includes(u.name)};
-function body(req){return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>400000){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
+function body(req){return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>600000){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
 
 const WMATS=['Plastic','Metal','Matte','Neon'],WTYPES=['block','sphere','cylinder','wedge'];
 const n3=(a,d,lo,hi)=>Array.isArray(a)&&a.length===3?a.map(v=>{v=+v;return isFinite(v)?Math.min(hi,Math.max(lo,v)):d}):[d,d,d];
+const thumbPath=id=>path.join(DIR,'thumbs',id+'.jpg');
+function thumbBuf(s){ // accepts a JPEG data URL (the browser always converts uploads to a small JPEG)
+ if(typeof s!=='string'||s.length>150000)return null;
+ const m=s.match(/^data:image\/jpeg;base64,([A-Za-z0-9+\/=]+)$/);if(!m)return null;
+ const b=Buffer.from(m[1],'base64');
+ return b.length>100&&b.length<110000&&b[0]===0xFF&&b[1]===0xD8&&b[2]===0xFF?b:null;
+}
 function cleanWorld(w){
  if(!w||!Array.isArray(w.parts))return null;
  const parts=w.parts.slice(0,1000).map((p,i)=>({id:'p'+(i+1),name:String(p&&p.name||'Part').slice(0,40),type:WTYPES.includes(p&&p.type)?p.type:'block',
@@ -70,13 +77,25 @@ async function api(req,res,p,url){
   if(b.world&&!world)return fail(res,400,'That Workshop game is invalid or too large (250 KB max).');
   if(!name)return fail(res,400,'Give your game a name.');
   if(code.length>200000)return fail(res,400,'Game code is too large (200 KB max).');
+  let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
   const g={id:crypto.randomBytes(6).toString('hex'),name,by:u.name,genre:String(b.genre||'Adventure').slice(0,20),desc:String(b.desc||'').trim().slice(0,140)||'No description yet.',plays:0,code,world,reports:0,created:Date.now()};
+  if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
   db.games.push(g);save();return send(res,200,{game:pub(g)});
  }
- let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard))?$/);
+ let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard|thumb))?$/);
  if(m){
   const g=db.games.find(x=>x.id===m[1]);if(!g)return fail(res,404,'That game does not exist.');
- if(m[2]==='leaderboard'&&M==='GET'){
+ if(m[2]==='thumb'&&M==='GET'){
+   if(!g.thumb)return fail(res,404,'No thumbnail.');
+   return fs.readFile(thumbPath(g.id),(e,d)=>{if(e){res.writeHead(404);return res.end()}res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'});res.end(d)});
+  }
+  if(m[2]==='thumb'&&M==='POST'){
+   if(!u||u.name!==g.by)return fail(res,403,'Only the creator can change the thumbnail.');
+   const tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.');
+   try{fs.writeFileSync(thumbPath(g.id),tb)}catch(e){return fail(res,500,'Could not save the thumbnail.')}
+   g.thumb=true;g.thumbAt=Date.now();save();return send(res,200,{ok:1});
+  }
+  if(m[2]==='leaderboard'&&M==='GET'){
    const l=Object.values(g.board||{}).sort((a,c)=>c.secs-a.secs).slice(0,10).map(x=>({name:x.name,secs:Math.round(x.secs)}));
    return send(res,200,{board:l});
   }
@@ -101,7 +120,7 @@ async function api(req,res,p,url){
   if(!m[2]&&M==='GET')return send(res,200,{game:Object.assign(pub(g),{code:g.code,world:g.world,mine:!!u&&u.name===g.by})});
   if(m[2]==='play'&&M==='POST'){g.plays++;save();return send(res,200,{plays:g.plays})}
   if(m[2]==='report'&&M==='POST'){if(!u)return fail(res,401,'Log in to report a game.');g.reports++;save();return send(res,200,{ok:1})}
-  if(!m[2]&&M==='DELETE'){if(!u||u.name!==g.by)return fail(res,403,'You can only delete your own games.');db.games=db.games.filter(x=>x!==g);save();return send(res,200,{ok:1})}
+  if(!m[2]&&M==='DELETE'){if(!u||u.name!==g.by)return fail(res,403,'You can only delete your own games.');db.games=db.games.filter(x=>x!==g);fs.unlink(thumbPath(g.id),()=>{});save();return send(res,200,{ok:1})}
  }
  if(p.startsWith('friends')||p.startsWith('chat')){
   if(!u)return fail(res,401,'Log in first.');

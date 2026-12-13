@@ -548,6 +548,27 @@ function makeAvatar(T,body,limb){
  const head=new T.Mesh(new T.SphereGeometry(.65,20,14),new T.MeshStandardMaterial({color:limb,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
  return av;
 }
+function makeBubble(T,text){
+ const W=512,pad=24,c=document.createElement('canvas');c.width=W;let x=c.getContext('2d');
+ const font='bold 30px "Trebuchet MS",Verdana,sans-serif';x.font=font;
+ const max=W-pad*2,lines=[];let cur='';const push=()=>{if(cur){lines.push(cur);cur=''}};
+ for(let wd of String(text).split(/\s+/).filter(Boolean)){
+  while(x.measureText(wd).width>max){let i=wd.length-1;while(i>1&&x.measureText(wd.slice(0,i)).width>max)i--;push();lines.push(wd.slice(0,i));wd=wd.slice(i)}
+  const t=cur?cur+' '+wd:wd;if(x.measureText(t).width<=max)cur=t;else{push();cur=wd}
+ }
+ push();
+ const L=lines.slice(0,4);if(lines.length>4)L[3]=L[3].replace(/.{0,3}$/,'')+'...';
+ const lh=38,bh=L.length*lh+pad,H=bh+30;c.height=H;x=c.getContext('2d');x.font=font;
+ const r=22,l=5,t=5,rt=W-5,b=bh;
+ x.beginPath();x.moveTo(l+r,t);x.arcTo(rt,t,rt,b,r);x.arcTo(rt,b,l,b,r);
+ x.lineTo(W/2+16,b);x.lineTo(W/2,b+24);x.lineTo(W/2-16,b);
+ x.arcTo(l,b,l,t,r);x.arcTo(l,t,rt,t,r);x.closePath();
+ x.fillStyle='#fff';x.fill();x.lineWidth=6;x.strokeStyle='#143f9c';x.lineJoin='round';x.stroke();
+ x.fillStyle='#0a2458';x.textAlign='center';x.textBaseline='middle';
+ L.forEach((s,i)=>x.fillText(s,W/2,pad/2+8+lh*i+lh/2));
+ const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false}));
+ s.scale.set(11,11*H/W,1);s.position.y=7.5+s.scale.y/2;s.renderOrder=6;return s;
+}
 function nameTag(T,name){
  const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');
  x.font='bold 34px "Trebuchet MS",Verdana,sans-serif';x.textAlign='center';x.textBaseline='middle';x.lineWidth=7;x.strokeStyle='rgba(10,36,88,.9)';
@@ -646,7 +667,7 @@ function play(host,world,opt){
   o.t=[clamp(x,-5000,5000),clamp(y,-1000,5000),clamp(z,-5000,5000)];o.r=rr;
  };
  const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true)};
- const onLeave=n=>{names=names.filter(x=>x!==n);const o=remotes.get(n);if(o){sc.remove(o.g);remotes.delete(n)}};
+ const onLeave=n=>{names=names.filter(x=>x!==n);const o=remotes.get(n);if(o){clearBubble(o.g);sc.remove(o.g);remotes.delete(n)}};
 
  // chat (only on live servers): Enter opens the box, Enter sends, Esc cancels
  let cl=null,ci=null;
@@ -662,7 +683,11 @@ function play(host,world,opt){
  }
  function openChat(){if(!ci||menuOpen)return;for(const k in keys)delete keys[k];ci.hidden=false;cl.classList.add('open');ci.focus()}
  function closeChat(){if(!ci)return;ci.hidden=true;cl.classList.remove('open');cv.focus({preventScroll:true})}
+ const bubs=new Map(); // speech bubbles above heads: group -> {s,exp}
+ function clearBubble(g){const b=bubs.get(g);if(!b)return;g.remove(b.s);b.s.material.map.dispose();b.s.material.dispose();bubs.delete(g)}
+ function showBubble(g,text){if(!g)return;clearBubble(g);const s=makeBubble(T,text);g.add(s);bubs.set(g,{s,exp:performance.now()+Math.min(9000,4000+String(text).length*70)})}
  const onChat=(from,text)=>{
+  showBubble(from===opt.you?av:(remotes.get(from)||{}).g,text);
   if(!cl)return;
   const p=el('p','new');p.appendChild(el('b','',from+': '));p.appendChild(document.createTextNode(String(text).slice(0,200)));
   cl.appendChild(p);while(cl.children.length>40)cl.firstChild.remove();cl.scrollTop=cl.scrollHeight;
@@ -714,6 +739,7 @@ function play(host,world,opt){
    av.position.copy(pos);let da=face-av.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));av.rotation.y+=da*.25;
    if(net){
     netAcc+=1/60;if(netAcc>=1/15){netAcc=0;sendState()}
+    const nowT=performance.now();for(const [g,b] of [...bubs]){const left=b.exp-nowT;if(left<=0)clearBubble(g);else if(left<600)b.s.material.opacity=left/600}
     for(const o of remotes.values()){const p=o.g.position;p.x+=(o.t[0]-p.x)*.3;p.y+=(o.t[1]-p.y)*.3;p.z+=(o.t[2]-p.z)*.3;let dr=o.r-o.g.rotation.y;dr=Math.atan2(Math.sin(dr),Math.cos(dr));o.g.rotation.y+=dr*.3}
    }
    const cp=Math.cos(cm.pitch),ty=pos.y+3.2;
@@ -761,6 +787,37 @@ function testPlay(){
  play(ov,{parts:S.doc.parts},{onStop:()=>{ov.remove();if(S){S.playing=false;S.ui.canvas.focus()}}});
 }
 
+/* ---------- thumbnails ---------- */
+function coverCanvas(src,tw,th){
+ const sw0=src.naturalWidth||src.width,sh0=src.naturalHeight||src.height;
+ const c=document.createElement('canvas');c.width=tw;c.height=th;const x=c.getContext('2d');
+ x.fillStyle='#fff';x.fillRect(0,0,tw,th);
+ let sw=sw0,sh=sh0,sx=0,sy=0;const sr=sw0/sh0,dr=tw/th;
+ if(sr>dr){sw=sh0*dr;sx=(sw0-sw)/2}else{sh=sw0/dr;sy=(sh0-sh)/2}
+ x.drawImage(src,sx,sy,sw,sh,0,0,tw,th);return c;
+}
+function jpegUnder(c,max){let u='';for(const q of [.85,.7,.55,.4]){u=c.toDataURL('image/jpeg',q);if(u.length<=max)break}return u}
+function imageToThumb(file){ // an image from the person's computer -> a 4:3 JPEG data URL
+ return new Promise((ok,no)=>{
+  if(!file||!/^image\//.test(file.type))return no(new Error('Choose an image file (PNG, JPG or WebP).'));
+  if(file.size>8e6)return no(new Error('That image is too big (8 MB max).'));
+  const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{URL.revokeObjectURL(url);try{ok(jpegUnder(coverCanvas(img,640,480),100000))}catch(e){no(new Error('Could not read that image.'))}};
+  img.onerror=()=>{URL.revokeObjectURL(url);no(new Error('Could not read that image.'))};
+  img.src=url;
+ });
+}
+function captureStudio(){ // the editor viewport as it looks right now, without handles or outlines
+ try{
+  const hidden=[];for(const m of S.meshes.values()){const o=m.getObjectByName('outline');if(o&&o.visible){o.visible=false;hidden.push(o)}}
+  const gv=S.gizmo.root.visible;S.gizmo.root.visible=false;
+  S.renderer.render(S.scene,S.camera); // draw and read in the same moment so the frame isn't cleared
+  const u=jpegUnder(coverCanvas(S.ui.canvas,640,480),100000);
+  S.gizmo.root.visible=gv;hidden.forEach(o=>o.visible=true);
+  return u;
+ }catch(e){return null}
+}
+
 /* ---------- publish ---------- */
 async function openPublish(){
  if(S.playing)return;
@@ -771,6 +828,13 @@ async function openPublish(){
  const ov=el('div','ws-modal'),f=el('form','ws-dlg');f.appendChild(el('h3','','Publish your game'));
  const field=(label,node)=>{const w=el('div','ws-row'),l=el('label','',label);node.id='wspub-'+label[0];l.htmlFor=node.id;w.appendChild(l);w.appendChild(node);f.appendChild(w);return node};
  const nm=field('Name',el('input'));nm.type='text';nm.maxLength=30;nm.required=true;nm.value='My game';
+ let thumb=captureStudio();
+ const tw=el('div','ws-row'),tl=el('label','','Thumbnail'),pv=el('img','ws-thumbpv'),tn=el('p','ws-hint',thumb?'Using your current Workshop view. Upload an image to use your own instead.':'Upload an image to use as the thumbnail.'),tf=el('input');
+ tf.type='file';tf.accept='image/*';tf.id='wspub-file';tl.htmlFor='wspub-file';pv.alt='Thumbnail preview';if(thumb)pv.src=thumb;else pv.hidden=true;
+ const tr=el('button','ws-btn','Use Workshop view instead');tr.type='button';tr.hidden=true;
+ tf.onchange=async()=>{er.textContent='';if(!tf.files[0])return;try{thumb=await imageToThumb(tf.files[0]);pv.src=thumb;pv.hidden=false;tn.textContent='Using your uploaded image.';tr.hidden=false}catch(x){er.textContent=x.message;tf.value=''}};
+ tr.onclick=()=>{thumb=captureStudio();tf.value='';tr.hidden=true;if(thumb){pv.src=thumb;pv.hidden=false;tn.textContent='Using your current Workshop view. Upload an image to use your own instead.'}else{pv.hidden=true;tn.textContent='Upload an image to use as the thumbnail.'}};
+ tw.append(tl,pv,tf,tn,tr);f.appendChild(tw);
  const gn=field('Genre',el('select'));['Adventure','Action','Racing','Puzzle','Simulation','Social'].forEach(g=>{const o=el('option','',g);o.value=g;gn.appendChild(o)});
  const ds=field('Description',el('textarea'));ds.rows=2;ds.maxLength=140;
  const er=el('p','err');f.appendChild(er);
@@ -780,7 +844,7 @@ async function openPublish(){
  f.onsubmit=async e=>{
   e.preventDefault();er.textContent='';ok.disabled=true;
   try{
-   const r=await fetch('/api/games',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm.value,genre:gn.value,desc:ds.value,world:{v:1,parts:S.doc.parts}})});
+   const r=await fetch('/api/games',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm.value,genre:gn.value,desc:ds.value,thumb:thumb||undefined,world:{v:1,parts:S.doc.parts}})});
    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong.');
    toast('Published. Anyone can find it now.');location.hash='#game/'+j.game.id;
   }catch(x){er.textContent=x.message;ok.disabled=false}
@@ -788,7 +852,7 @@ async function openPublish(){
 }
 
 window.Workshop={
- mount,unmount,play,stopPlay,
+ mount,unmount,play,stopPlay,imageToThumb,
  /* the current game as plain data, ready for publishing in the next stage */
  getGame(){return S?JSON.parse(JSON.stringify(S.doc)):JSON.parse(localStorage.getItem(KEY)||'null')}
 };

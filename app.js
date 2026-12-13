@@ -8,7 +8,8 @@ async function api(m,u,b){
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2600)}
 const panel=(t,b,l)=>`<section class="panel"><h2>${t}${l||''}</h2><div class="body">${b}</div></section>`;
 const plays=n=>`${n} ${n===1?'play':'plays'}`;
-const gcard=g=>`<div class="card" tabindex="0" role="link" data-game="${g.id}"><div class="thumb">${esc(g.name[0])}</div><b>${esc(g.name)}</b><small>${plays(g.plays)}</small></div>`;
+const thumb=g=>g.thumb?`<div class="thumb"><img src="/api/games/${g.id}/thumb?v=${g.tv}" alt="" loading="lazy"></div>`:`<div class="thumb">${esc(g.name[0])}</div>`;
+const gcard=g=>`<div class="card" tabindex="0" role="link" data-game="${g.id}">${thumb(g)}<b>${esc(g.name)}</b><small>${plays(g.plays)}</small></div>`;
 const none=t=>`<p class="empty">${t}</p>`;
 const needLogin=()=>panel('Log in required',`<p>Log in or create an account to use this page.</p><a class="btn" href="#signup">Sign up</a> <a class="btn" href="#login">Log in</a>`);
 const srvHtml=l=>l.length?l.map(s=>`<div class="row"><div class="grow"><b>${esc(s.host)}'s server</b><br><small>${s.players} of ${s.max} players${s.names&&s.names.length?': '+s.names.map(esc).join(', '):''}</small></div>${s.players>=s.max?'<span>Full</span>':`<button class="btn small" data-join="${esc(s.id)}">Join</button>`}</div>`).join(''):none('No servers are running right now. Start one and other players can join you.');
@@ -24,7 +25,7 @@ const R={
 async home(){
  const gs=(await api('GET','games?sort=popular')).games,f=gs[0];
  const fr=user?(await api('GET','friends')).friends:[];
- return panel('Featured Game',f?`<div class="feat"><div class="thumb">${esc(f.name[0])}</div><div class="info"><h3>${esc(f.name)}</h3><p>${esc(f.desc)}</p><div class="stats"><span>${plays(f.plays)}</span></div></div><button class="play" data-game="${f.id}">PLAY</button></div>`
+ return panel('Featured Game',f?`<div class="feat">${thumb(f)}<div class="info"><h3>${esc(f.name)}</h3><p>${esc(f.desc)}</p><div class="stats"><span>${plays(f.plays)}</span></div></div><button class="play" data-game="${f.id}">PLAY</button></div>`
   :none('No games yet. The first game published will be featured here.')+`<p><a class="btn green" href="${user?'#create':'#signup'}">${user?'Create a game':'Sign up to create a game'}</a></p>`)+
  panel('Popular Games',gs.length?grid(gs.slice(0,4)):none('Popular games will show up here.'),'<a href="#discover">See more &rarr;</a>')+
  `<div class="three">`+
@@ -37,14 +38,15 @@ async discover(){
 async game(id){
  let g;try{g=cur=(await api('GET','games/'+id)).game}catch(e){return panel('Not found',none(esc(e.message)))}
  let sv=[],svErr='';if(g.playable)try{sv=(await api('GET','games/'+id+'/servers')).servers}catch(e){svErr='Could not load the server list: '+e.message}
- return panel(esc(g.name),`<div class="feat"><div class="thumb">${esc(g.name[0])}</div><div class="info"><p>${esc(g.desc)}</p><p>By ${esc(g.by)} &middot; ${esc(g.genre)}</p><div class="stats"><span>${plays(g.plays)}</span></div></div><button class="play" data-play="1">PLAY</button></div><div id="stage"></div>
- <p>${g.mine?'<button class="btn small" data-del="'+g.id+'">Delete my game</button> ':''}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv,svErr)},
+ return panel(esc(g.name),`<div class="feat">${thumb(g)}<div class="info"><p>${esc(g.desc)}</p><p>By ${esc(g.by)} &middot; ${esc(g.genre)}</p><div class="stats"><span>${plays(g.plays)}</span></div></div><button class="play" data-play="1">PLAY</button></div><div id="stage"></div>
+ <p>${g.mine?'<label class="btn small">Change thumbnail<input type="file" accept="image/*" data-thumbfile hidden></label> <button class="btn small" data-del="'+g.id+'">Delete my game</button> ':''}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv,svErr)},
 async create(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
  return panel('Workshop',`<p>Build your game in 3D: place parts, drop in premade structures and build everything in your browser.</p><p><a class="btn green" href="#workshop">Open Workshop</a></p>`)+
  panel('Create a game',`<form class="form" id="cf"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required>
  <label for="gg">Genre</label><select id="gg"><option>Adventure</option><option>Action</option><option>Racing</option><option>Puzzle</option><option>Simulation</option><option>Social</option></select>
+ <label for="gt">Thumbnail (optional image from your computer)</label><input type="file" id="gt" accept="image/*">
  <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140"></textarea>
  <label for="gc">Game code (one HTML file, 200 KB max)</label><textarea id="gc" rows="8" placeholder="Paste your game as a single HTML file. It runs in a sandbox when people press PLAY."></textarea>
  <p class="err" id="ce"></p><button class="btn green">Publish game</button></form>`)+
@@ -149,7 +151,7 @@ function wire(){
  const on=(id,errId,fn)=>{const e=$(id);if(e)e.addEventListener('submit',async ev=>{ev.preventDefault();const er=$(errId);if(er)er.textContent='';try{await fn()}catch(x){if(er)er.textContent=x.message;else toast(x.message)}})};
  on('#su','#ee',async()=>{user=(await api('POST','signup',{name:$('#u1').value,email:$('#e1').value,password:$('#p1').value,born:$('#b1').value})).user;toast('Account created. Welcome, '+user.name+'!');go('home')});
  on('#li','#le',async()=>{user=(await api('POST','login',{name:$('#lu').value,password:$('#lp').value})).user;toast('Logged in');go('home')});
- on('#cf','#ce',async()=>{const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,code:$('#gc').value})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
+ on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,code:$('#gc').value,thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
  on('#af','#fe',async()=>{await api('POST','friends',{name:$('#fn').value});render()});
  on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
  const o=$('#out');if(o)o.onclick=async()=>{await api('POST','logout');user=null;toast('Logged out');go('home')};
@@ -173,6 +175,10 @@ document.addEventListener('click',async e=>{
   else if(d.del){if(confirm('Delete this game for everyone? This cannot be undone.')){await api('DELETE','games/'+d.del);toast('Deleted');go('account')}}
   else if(d.report){await api('POST','games/'+d.report+'/report');toast('Thanks. We will review this game.')}
  }catch(x){toast(x.message)}
+});
+document.addEventListener('change',async e=>{
+ const t=e.target;if(!t.matches||!t.matches('[data-thumbfile]')||!t.files[0])return;
+ try{const th=await Workshop.imageToThumb(t.files[0]);await api('POST','games/'+cur.id+'/thumb',{thumb:th});toast('Thumbnail updated.');render()}catch(x){toast(x.message)}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('card'))e.target.click()});
 $('#search').addEventListener('input',e=>{q=e.target.value;if(!location.hash.startsWith('#discover'))go('discover');else render()});
