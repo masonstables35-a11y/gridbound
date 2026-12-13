@@ -72,6 +72,7 @@ function mount(host){
  S.raf=requestAnimationFrame(loop);
 }
 function unmount(){
+ stopPlay(true);
  if(!S)return;
  cancelAnimationFrame(S.raf);clearTimeout(S.saveT);saveNow();
  S.listeners.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
@@ -116,6 +117,9 @@ function buildUI(){
  btn(g,'Duplicate','Duplicate (Ctrl+D)',duplicate);btn(g,'Group','Group (Ctrl+G)',groupSel);btn(g,'Ungroup','Ungroup (Ctrl+Shift+G)',ungroupSel);btn(g,'Delete','Delete (Del)',deleteSel);
  g=grp();
  btn(g,'Focus','Focus on selection (F)',focus);
+ g=grp();
+ btn(g,'Play','Test your game (walk around in it)',testPlay).classList.add('green');
+ btn(g,'Publish','Publish your game to GRIDBOUND',openPublish).classList.add('green');
  btn(g,'New game','Start a new empty game',()=>{if(confirm('Start a new game? Your current Workshop game will be cleared.')){S.doc=defaultDoc();S.sel=[];S.undo=[];S.redo=[];S.last=JSON.stringify(S.doc.parts);syncAll();refreshAll();saveNow()}});
  bar.appendChild(ui.status);
 
@@ -308,6 +312,10 @@ function applyMesh(p){
  let m=S.meshes.get(p.id);
  if(!m){m=new S.T.Mesh(geometries(S.T)[p.type]||GEO.block,new S.T.MeshStandardMaterial());
   m.rotation.order='YXZ';m.castShadow=m.receiveShadow=true;m.userData.id=p.id;S.parts.add(m);S.meshes.set(p.id,m)}
+ paint(m,p);
+ return m;
+}
+function paint(m,p){
  m.position.set(p.pos[0],p.pos[1],p.pos[2]);m.scale.set(p.size[0],p.size[1],p.size[2]);
  m.rotation.set(rad(p.rot[0]),rad(p.rot[1]),rad(p.rot[2]));
  const d=MATS[p.mat]||MATS.Plastic,mt=m.material;
@@ -315,7 +323,6 @@ function applyMesh(p){
  mt.emissive.set(d.e?p.color:0x000000);mt.emissiveIntensity=d.e?.9:0;
  mt.transparent=p.alpha>0;mt.opacity=1-p.alpha;mt.depthWrite=p.alpha<.5;mt.needsUpdate=true;
  m.castShadow=p.alpha<.5;
- return m;
 }
 function syncAll(){
  const ids=new Set(S.doc.parts.map(p=>p.id));
@@ -472,7 +479,7 @@ function dragTo(e){
 
 /* ---------- keyboard ---------- */
 function kDown(e){
- if(!S)return;
+ if(!S||S.playing)return;
  const tg=e.target&&e.target.tagName;if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT')return;
  const k=e.key.toLowerCase(),ctrl=e.ctrlKey||e.metaKey;
  if(ctrl){
@@ -491,6 +498,7 @@ function kDown(e){
 
 /* ---------- frame ---------- */
 function frame(dt){
+ if(S.playing)return;
  const c=S.cam,T=S.T;
  if(S.rmb){ // fly the camera target
   const f=new T.Vector3();S.camera.getWorldDirection(f);f.y=0;if(f.lengthSq()<1e-6)f.set(0,0,-1);f.normalize();
@@ -506,8 +514,162 @@ function frame(dt){
  S.renderer.render(S.scene,S.camera);
 }
 
+/* ---------- play mode (used by Workshop's Play button and by published games) ---------- */
+let PL=null;
+const SPH=[[.5,.5],[2.2,.8],[4.2,.8]]; // [height above feet, radius] collision spheres, 5 studs tall
+const STEP=1/90;
+function cpTri(px,py,hx,hy){
+ if(px>=-hx&&py>=-hy&&px/hx+py/hy<=0)return [px,py];
+ const V=[[-hx,-hy],[hx,-hy],[-hx,hy]];let best=null,bd=1e18;
+ for(let i=0;i<3;i++){const a=V[i],b=V[(i+1)%3],dx=b[0]-a[0],dy=b[1]-a[1],
+  t=clamp(((px-a[0])*dx+(py-a[1])*dy)/(dx*dx+dy*dy),0,1),x=a[0]+dx*t,y=a[1]+dy*t,d=(px-x)*(px-x)+(py-y)*(py-y);
+  if(d<bd){bd=d;best=[x,y]}}
+ return best;
+}
+function closest(c,l,out){ // closest point on the solid, in the part's own (unrotated) space
+ const h=c.h;
+ if(c.type==='sphere'){const r=(h[0]+h[1]+h[2])/3,len=l.length();if(len<=r)out.copy(l);else out.copy(l).multiplyScalar(r/len)}
+ else if(c.type==='cylinder'){const r=(h[0]+h[2])/2;let x=l.x,z=l.z;const rl=Math.hypot(x,z);if(rl>r){x*=r/rl;z*=r/rl}out.set(x,clamp(l.y,-h[1],h[1]),z)}
+ else if(c.type==='wedge'){const p=cpTri(l.x,l.y,h[0],h[1]);out.set(p[0],p[1],clamp(l.z,-h[2],h[2]))}
+ else out.set(clamp(l.x,-h[0],h[0]),clamp(l.y,-h[1],h[1]),clamp(l.z,-h[2],h[2]));
+}
+function stopPlay(silent){
+ if(!PL)return;const H=PL;PL=null;
+ cancelAnimationFrame(H.raf);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
+ if(H.ro)H.ro.disconnect();try{H.r.dispose()}catch(e){}
+ H.host.innerHTML='';
+ if(!silent&&H.opt.onStop)H.opt.onStop();
+}
+function play(host,world,opt){
+ stopPlay();opt=opt||{};host.innerHTML='';
+ const T=window.THREE;
+ if(!T){host.appendChild(el('p','empty','This game needs three.js, which could not be loaded. Check your connection and refresh the page.'));return null}
+ const parts=((world&&world.parts)||[]).slice(0,MAX_PARTS);
+ const cv=el('canvas');cv.tabIndex=0;cv.setAttribute('aria-label','Game');host.appendChild(cv);
+ const hud=el('div','wsp-hud');hud.appendChild(el('span','','Move: W A S D. Jump: Space. Look: drag. Zoom: wheel.'));
+ if(opt.onStop){const b=el('button','ws-btn','Stop');b.type='button';b.onclick=()=>stopPlay();hud.appendChild(b)}
+ host.appendChild(hud);
+ const r=new T.WebGLRenderer({canvas:cv,antialias:true});r.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+ r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;
+ const sc=new T.Scene();sc.background=new T.Color(0xa9cdf5);sc.fog=new T.Fog(0xa9cdf5,200,600);
+ sc.add(new T.HemisphereLight(0xffffff,0x6c88b0,.85));
+ const sun=new T.DirectionalLight(0xffffff,.75);sun.position.set(60,100,40);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+ const s2=sun.shadow.camera;s2.left=s2.bottom=-90;s2.right=s2.top=90;s2.near=1;s2.far=300;sc.add(sun,sun.target);
+ const cam=new T.PerspectiveCamera(65,1,.1,1500);
+ const G=geometries(T),cols=[];let spawn=null;
+ for(const p of parts){
+  const m=new T.Mesh(G[p.type]||G.block,new T.MeshStandardMaterial());m.rotation.order='YXZ';m.castShadow=m.receiveShadow=true;
+  paint(m,p);m.updateMatrixWorld(true);sc.add(m);
+  if(p.collide!==false)cols.push({type:p.type,h:p.size.map(v=>v/2),pos:m.position.clone(),q:m.quaternion.clone(),inv:m.quaternion.clone().invert(),R:Math.hypot(p.size[0],p.size[1],p.size[2])/2});
+  if(p.spawn&&!spawn)spawn=p;
+ }
+ // avatar: a simple blocky character
+ const av=new T.Group(),bx=(w,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:c,roughness:.6}));m.position.set(x,y,0);m.castShadow=true;av.add(m)};
+ bx(1.8,2,1,0x2f7bff,0,2.7);bx(.8,1.7,.9,0x27408b,-.5,.85);bx(.8,1.7,.9,0x27408b,.5,.85);bx(.6,1.9,.8,0xffd23f,-1.25,2.7);bx(.6,1.9,.8,0xffd23f,1.25,2.7);
+ const head=new T.Mesh(new T.SphereGeometry(.65,20,14),new T.MeshStandardMaterial({color:0xffd23f,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
+ sc.add(av);
+ const pos=new T.Vector3(),sp=spawn?[spawn.pos[0],spawn.pos[1]+spawn.size[1]/2+.3,spawn.pos[2]]:[0,4,0];
+ let vy=0,grounded=false,face=0;const respawn=()=>{pos.set(sp[0],sp[1],sp[2]);vy=0};respawn();
+ const cm={yaw:0,pitch:.38,dist:20},keys={},info={up:false,ceil:false,side:false};
+ const tS=new T.Vector3(),tL=new T.Vector3(),tQ=new T.Vector3(),tD=new T.Vector3();
+ function resolve(p,inf){
+  inf.up=inf.ceil=inf.side=false;
+  for(let it=0;it<3;it++){let any=false;
+   for(const c of cols){
+    if(Math.abs(p.x-c.pos.x)>c.R+1.6||Math.abs(p.z-c.pos.z)>c.R+1.6)continue;
+    for(const [oy,rr] of SPH){
+     tS.set(p.x,p.y+oy,p.z);if(tS.distanceTo(c.pos)>c.R+rr)continue;
+     tL.copy(tS).sub(c.pos).applyQuaternion(c.inv);closest(c,tL,tQ);tQ.applyQuaternion(c.q).add(c.pos);
+     tD.copy(tS).sub(tQ);const d=tD.length();if(d>=rr)continue;
+     if(d<1e-6)tD.set(0,1,0);else tD.multiplyScalar(1/d);
+     p.addScaledVector(tD,rr-d+1e-4);any=true;
+     if(tD.y>.55)inf.up=true;else if(tD.y<-.55)inf.ceil=true;else inf.side=true;
+    }
+   }
+   if(!any)break;
+  }
+ }
+ const probe=new T.Vector3(),pinfo={up:false,ceil:false,side:false};
+ const blocked=p=>{probe.copy(p);resolve(probe,pinfo);return probe.distanceTo(p)>.02};
+ const dirKey=(a,b)=>(keys[a[0]]||keys[a[1]]?1:0)-(keys[b[0]]||keys[b[1]]?1:0);
+ function step(dt){
+  const f=dirKey(['KeyW','ArrowUp'],['KeyS','ArrowDown']),rt=dirKey(['KeyD','ArrowRight'],['KeyA','ArrowLeft']);
+  let mx=-Math.sin(cm.yaw)*f+Math.cos(cm.yaw)*rt,mz=-Math.cos(cm.yaw)*f-Math.sin(cm.yaw)*rt;
+  const ml=Math.hypot(mx,mz);if(ml>0){mx/=ml;mz/=ml;face=Math.atan2(mx,mz)}
+  const dx=mx*16*dt,dz=mz*16*dt,ox=pos.x,oz=pos.z,oy=pos.y;
+  pos.x+=dx;pos.z+=dz;resolve(pos,info);
+  if(info.side&&ml>0&&grounded&&Math.hypot(pos.x-ox,pos.z-oz)<Math.hypot(dx,dz)*.6){ // walk up small steps
+   const t=new T.Vector3(ox+dx,oy+1.3,oz+dz);if(!blocked(t)){pos.copy(t);vy=0}
+  }
+  if(keys.Space&&grounded){vy=50;grounded=false}
+  vy=Math.max(-150,vy-196*dt);pos.y+=vy*dt;resolve(pos,info);
+  grounded=false;
+  if(info.up&&vy<=0){vy=0;grounded=true}
+  if(info.ceil&&vy>0)vy=0;
+  if(pos.y<-250)respawn();
+ }
+ const H=PL={raf:0,ls:[],opt,host,r,ro:null};
+ const lis=(t,e,f,o)=>{t.addEventListener(e,f,o);H.ls.push([t,e,f,o])};
+ lis(window,'keydown',e=>{const t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
+  if(e.code==='Escape'&&opt.onStop){stopPlay();return}
+  keys[e.code]=1;if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()});
+ lis(window,'keyup',e=>{delete keys[e.code]});lis(window,'blur',()=>{for(const k in keys)delete keys[k]});
+ let drag=null;
+ lis(cv,'pointerdown',e=>{drag={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);cv.focus({preventScroll:true})});
+ lis(cv,'pointermove',e=>{if(!drag)return;cm.yaw-=(e.clientX-drag.x)*.005;cm.pitch=clamp(cm.pitch+(e.clientY-drag.y)*.005,-.15,1.3);drag.x=e.clientX;drag.y=e.clientY});
+ lis(cv,'pointerup',()=>{drag=null});lis(cv,'contextmenu',e=>e.preventDefault());
+ lis(cv,'wheel',e=>{e.preventDefault();cm.dist=clamp(cm.dist*Math.exp(e.deltaY*.001),6,80)},{passive:false});
+ const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
+ H.ro=new ResizeObserver(resize);H.ro.observe(host);resize();
+ cv.focus({preventScroll:true});
+ let last=performance.now(),acc=0;
+ const loop=now=>{
+  H.raf=requestAnimationFrame(loop);acc+=Math.min(.1,(now-last)/1000);last=now;
+  let n=0;while(acc>=STEP&&n<6){step(STEP);acc-=STEP;n++}if(n===6)acc=0;
+  av.position.copy(pos);let da=face-av.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));av.rotation.y+=da*.25;
+  const cp=Math.cos(cm.pitch),ty=pos.y+3.2;
+  cam.position.set(pos.x+cm.dist*cp*Math.sin(cm.yaw),ty+cm.dist*Math.sin(cm.pitch),pos.z+cm.dist*cp*Math.cos(cm.yaw));
+  cam.lookAt(pos.x,ty,pos.z);sun.position.set(pos.x+60,100,pos.z+40);sun.target.position.copy(pos);
+  r.render(sc,cam);
+ };
+ H.raf=requestAnimationFrame(loop);
+ return {stop:()=>stopPlay(true)};
+}
+function testPlay(){
+ if(S.playing)return;
+ if(!S.doc.parts.length)return toast('Add some parts first.');
+ const ov=el('div','wsplay');S.ui.vp.appendChild(ov);S.playing=true;
+ play(ov,{parts:S.doc.parts},{onStop:()=>{ov.remove();if(S){S.playing=false;S.ui.canvas.focus()}}});
+}
+
+/* ---------- publish ---------- */
+async function openPublish(){
+ if(S.playing)return;
+ let me=null;try{me=(await (await fetch('/api/me')).json()).user}catch(e){}
+ if(!S)return;
+ if(!me){toast('Log in to publish your game.');location.hash='#login';return}
+ if(!S.doc.parts.length)return toast('Add some parts first.');
+ const ov=el('div','ws-modal'),f=el('form','ws-dlg');f.appendChild(el('h3','','Publish your game'));
+ const field=(label,node)=>{const w=el('div','ws-row'),l=el('label','',label);node.id='wspub-'+label[0];l.htmlFor=node.id;w.appendChild(l);w.appendChild(node);f.appendChild(w);return node};
+ const nm=field('Name',el('input'));nm.type='text';nm.maxLength=30;nm.required=true;nm.value='My game';
+ const gn=field('Genre',el('select'));['Adventure','Action','Racing','Puzzle','Simulation','Social'].forEach(g=>{const o=el('option','',g);o.value=g;gn.appendChild(o)});
+ const ds=field('Description',el('textarea'));ds.rows=2;ds.maxLength=140;
+ const er=el('p','err');f.appendChild(er);
+ const acts=el('div','ws-acts'),ok=el('button','btn green','Publish'),no=el('button','btn','Cancel');no.type='button';no.onclick=()=>ov.remove();
+ acts.appendChild(ok);acts.appendChild(no);f.appendChild(acts);ov.appendChild(f);S.ui.root.appendChild(ov);nm.select();nm.focus();
+ ov.addEventListener('keydown',e=>{if(e.key==='Escape')ov.remove()});
+ f.onsubmit=async e=>{
+  e.preventDefault();er.textContent='';ok.disabled=true;
+  try{
+   const r=await fetch('/api/games',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm.value,genre:gn.value,desc:ds.value,world:{v:1,parts:S.doc.parts}})});
+   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong.');
+   toast('Published. Anyone can find it now.');location.hash='#game/'+j.game.id;
+  }catch(x){er.textContent=x.message;ok.disabled=false}
+ };
+}
+
 window.Workshop={
- mount,unmount,
+ mount,unmount,play,stopPlay,
  /* the current game as plain data, ready for publishing in the next stage */
  getGame(){return S?JSON.parse(JSON.stringify(S.doc)):JSON.parse(localStorage.getItem(KEY)||'null')}
 };

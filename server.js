@@ -13,10 +13,21 @@ const send=(res,c,o,h={})=>{res.writeHead(c,Object.assign({'Content-Type':'appli
 const fail=(res,c,m)=>send(res,c,{error:m});
 const cookie=req=>Object.fromEntries((req.headers.cookie||'').split(';').map(s=>s.trim().split('=')).filter(x=>x[0]));
 const me=req=>{const l=db.sessions[cookie(req).gb];return l&&db.users[l]?db.users[l]:null};
-const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!g.code});
+const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!(g.code||g.world),kind:g.world?'workshop':'html'});
 const ckey=(a,b)=>[a.toLowerCase(),b.toLowerCase()].sort().join('|');
 const mutual=(u,n)=>{const o=db.users[n.toLowerCase()];return !!o&&u.friends.includes(o.name)&&o.friends.includes(u.name)};
-function body(req){return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>300000){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
+function body(req){return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>400000){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
+
+const WMATS=['Plastic','Metal','Matte','Neon'],WTYPES=['block','sphere','cylinder','wedge'];
+const n3=(a,d,lo,hi)=>Array.isArray(a)&&a.length===3?a.map(v=>{v=+v;return isFinite(v)?Math.min(hi,Math.max(lo,v)):d}):[d,d,d];
+function cleanWorld(w){
+ if(!w||!Array.isArray(w.parts))return null;
+ const parts=w.parts.slice(0,1000).map((p,i)=>({id:'p'+(i+1),name:String(p&&p.name||'Part').slice(0,40),type:WTYPES.includes(p&&p.type)?p.type:'block',
+  pos:n3(p.pos,0,-5000,5000),size:n3(p.size,4,.1,2048),rot:n3(p.rot,0,-720,720),
+  color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#a3a2a5',mat:WMATS.includes(p.mat)?p.mat:'Plastic',
+  alpha:Math.min(1,Math.max(0,+p.alpha||0)),anchored:!!p.anchored,collide:p.collide!==false,spawn:!!p.spawn,group:String(p.group||'').slice(0,12)}));
+ const out={v:1,parts};return JSON.stringify(out).length>250000?null:out;
+}
 
 async function api(req,res,p,url){
  const ip=req.headers['x-forwarded-for']?.split(',')[0].trim()||req.socket.remoteAddress, M=req.method, u=me(req);
@@ -52,10 +63,11 @@ async function api(req,res,p,url){
  if(p==='games'&&M==='POST'){
   if(!u)return fail(res,401,'Log in first.');
   if(limited(ip,'gm',10,3600000))return fail(res,429,'You are publishing too fast. Try again later.');
-  const name=String(b.name||'').trim().slice(0,30),code=String(b.code||'');
+  const name=String(b.name||'').trim().slice(0,30),world=b.world?cleanWorld(b.world):null,code=world?'':String(b.code||'');
+  if(b.world&&!world)return fail(res,400,'That Workshop game is invalid or too large (250 KB max).');
   if(!name)return fail(res,400,'Give your game a name.');
   if(code.length>200000)return fail(res,400,'Game code is too large (200 KB max).');
-  const g={id:crypto.randomBytes(6).toString('hex'),name,by:u.name,genre:String(b.genre||'Adventure').slice(0,20),desc:String(b.desc||'').trim().slice(0,140)||'No description yet.',plays:0,code,reports:0,created:Date.now()};
+  const g={id:crypto.randomBytes(6).toString('hex'),name,by:u.name,genre:String(b.genre||'Adventure').slice(0,20),desc:String(b.desc||'').trim().slice(0,140)||'No description yet.',plays:0,code,world,reports:0,created:Date.now()};
   db.games.push(g);save();return send(res,200,{game:pub(g)});
  }
  let m=p.match(/^games\/(\w+)(?:\/(play|report|servers))?$/);
@@ -65,14 +77,14 @@ async function api(req,res,p,url){
    if(M==='GET')return send(res,200,{servers:[...rooms.values()].filter(r=>r.gameId===g.id).map(r=>({id:r.id,host:r.host,players:r.clients.size,max:r.max}))});
    if(M==='POST'){
     if(!u)return fail(res,401,'Log in to start a server.');
-    if(!g.code)return fail(res,400,'This game has no playable content yet.');
+    if(!(g.code||g.world))return fail(res,400,'This game has no playable content yet.');
     if([...rooms.values()].filter(r=>r.host===u.name).length>=2)return fail(res,400,'You already have 2 servers running.');
     if(rooms.size>=500)return fail(res,503,'Too many servers are running. Try again soon.');
     const r={id:crypto.randomBytes(5).toString('hex'),gameId:g.id,host:u.name,max:8,clients:new Set(),empty:Date.now()};
     rooms.set(r.id,r);return send(res,200,{id:r.id});
    }
   }
-  if(!m[2]&&M==='GET')return send(res,200,{game:Object.assign(pub(g),{code:g.code,mine:!!u&&u.name===g.by})});
+  if(!m[2]&&M==='GET')return send(res,200,{game:Object.assign(pub(g),{code:g.code,world:g.world,mine:!!u&&u.name===g.by})});
   if(m[2]==='play'&&M==='POST'){g.plays++;save();return send(res,200,{plays:g.plays})}
   if(m[2]==='report'&&M==='POST'){if(!u)return fail(res,401,'Log in to report a game.');g.reports++;save();return send(res,200,{ok:1})}
   if(!m[2]&&M==='DELETE'){if(!u||u.name!==g.by)return fail(res,403,'You can only delete your own games.');db.games=db.games.filter(x=>x!==g);save();return send(res,200,{ok:1})}

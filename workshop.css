@@ -37,3 +37,16 @@ body.ws .logo img{width:min(320px,70%)}
 .ws-check{display:flex;align-items:center;gap:8px}
 .ws-check label{margin:0;font-weight:normal}
 @media (max-width:1050px){.ws-main{grid-template-columns:1fr}.ws-side{flex-direction:row;flex-wrap:wrap}.ws-side>*{flex:1 1 240px}}
+
+/* play mode + publish dialog */
+.wsplay{position:relative;height:clamp(420px,70vh,720px);border:2px solid var(--navy);border-radius:8px;overflow:hidden;margin-top:12px;background:#a9cdf5}
+.ws-view .wsplay{position:absolute;inset:0;height:auto;margin:0;border:0;border-radius:0;z-index:5}
+.wsplay canvas{display:block;width:100%;height:100%;outline:0;touch-action:none}
+.wsp-hud{position:absolute;left:10px;right:10px;top:10px;display:flex;gap:10px;align-items:center;justify-content:space-between;pointer-events:none;color:#fff;font-weight:bold;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.wsp-hud .ws-btn{pointer-events:auto}
+.ws-btn.green{background:var(--green)}.ws-btn.green:hover{background:#25900c}
+.ws-modal{position:fixed;inset:0;background:rgba(10,36,88,.55);display:grid;place-items:center;z-index:40;padding:12px}
+.ws-dlg{background:#fff;border:2px solid var(--navy);border-radius:10px;padding:14px 18px 16px;width:min(400px,100%)}
+.ws-dlg h3{margin:0 0 4px;color:var(--ink);font-size:20px}
+.ws-dlg .ws-row input,.ws-dlg .ws-row select,.ws-dlg .ws-row textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.ws-acts{display:flex;gap:8px;margin-top:6px}

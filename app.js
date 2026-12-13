@@ -86,6 +86,7 @@ function mount(room){
 }
 function solo(){
  if(!cur.playable)return $('#stage').innerHTML=none('This game has no playable content yet.');
+ if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest'});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
  leave();state={you:user?user.name:'Guest',players:[user?user.name:'Guest']};mount(false);
  api('POST','games/'+cur.id+'/play').catch(()=>{});
 }
