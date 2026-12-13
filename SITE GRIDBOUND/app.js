@@ -1,0 +1,168 @@
+(function(){
+const $=s=>document.querySelector(s), view=$('#view');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let user=null,q='',chatWith=null,poll=null,cur=null;
+async function api(m,u,b){
+ const r=await fetch('/api/'+u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong.');return j}
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2600)}
+const panel=(t,b,l)=>`<section class="panel"><h2>${t}${l||''}</h2><div class="body">${b}</div></section>`;
+const plays=n=>`${n} ${n===1?'play':'plays'}`;
+const gcard=g=>`<div class="card" tabindex="0" role="link" data-game="${g.id}"><div class="thumb">${esc(g.name[0])}</div><b>${esc(g.name)}</b><small>${plays(g.plays)}</small></div>`;
+const none=t=>`<p class="empty">${t}</p>`;
+const needLogin=()=>panel('Log in required',`<p>Log in or create an account to use this page.</p><a class="btn" href="#signup">Sign up</a> <a class="btn" href="#login">Log in</a>`);
+const srvHtml=l=>l.length?l.map(s=>`<div class="row"><div class="grow"><b>${esc(s.host)}'s server</b><br><small>${s.players} of ${s.max} players${s.names&&s.names.length?': '+s.names.map(esc).join(', '):''}</small></div>${s.players>=s.max?'<span>Full</span>':`<button class="btn small" data-join="${esc(s.id)}">Join</button>`}</div>`).join(''):none('No servers are running right now. Start one and other players can join you.');
+const serversPanel=(g,sv)=>g.playable?panel('Public servers',`<div id="srv">${srvHtml(sv)}</div><p><button class="btn green" data-host="1">Start a new server</button> <small>Up to 8 players per server. You need to be logged in.</small></p>`):'';
+const grid=l=>`<div class="grid">${l.map(gcard).join('')}</div>`;
+
+const R={
+async home(){
+ const gs=(await api('GET','games?sort=popular')).games,f=gs[0];
+ const fr=user?(await api('GET','friends')).friends:[];
+ return panel('Featured Game',f?`<div class="feat"><div class="thumb">${esc(f.name[0])}</div><div class="info"><h3>${esc(f.name)}</h3><p>${esc(f.desc)}</p><div class="stats"><span>${plays(f.plays)}</span></div></div><button class="play" data-game="${f.id}">PLAY</button></div>`
+  :none('No games yet. The first game published will be featured here.')+`<p><a class="btn green" href="${user?'#create':'#signup'}">${user?'Create a game':'Sign up to create a game'}</a></p>`)+
+ panel('Popular Games',gs.length?grid(gs.slice(0,4)):none('Popular games will show up here.'),'<a href="#discover">See more &rarr;</a>')+
+ `<div class="three">`+
+ panel('Friends',!user?none('Log in to see your friends.'):fr.length?fr.slice(0,3).map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}</span></div>`).join('')+`<p><a href="#friends">View all friends &rarr;</a></p>`:none('No friends added yet.')+`<p><a href="#friends">Find friends &rarr;</a></p>`)+
+ panel('Account',user?`<div class="row"><div class="av"></div><div class="grow"><b>${esc(user.name)}</b><br>Level 1</div></div><p><a href="#account">My Games</a> &middot; <a href="#settings">Settings</a></p>`:`<div class="row"><div class="av"></div><div><b>Guest</b><br>Level 1</div></div><p><a class="btn small" href="#signup">Sign up</a> <a class="btn small" href="#login">Log in</a></p>`)+
+ panel('GRIDBOUND News',none('No news yet.'))+`</div>`},
+async discover(){
+ const l=(await api('GET','games?q='+encodeURIComponent(q))).games;
+ return panel('Discover'+(q?` &ndash; "${esc(q)}"`:''),l.length?grid(l):none(q?'No games match your search.':'No games have been published yet.'))},
+async game(id){
+ let g;try{g=cur=(await api('GET','games/'+id)).game}catch(e){return panel('Not found',none(esc(e.message)))}
+ let sv=[];if(g.playable)try{sv=(await api('GET','games/'+id+'/servers')).servers}catch(e){}
+ return panel(esc(g.name),`<div class="feat"><div class="thumb">${esc(g.name[0])}</div><div class="info"><p>${esc(g.desc)}</p><p>By ${esc(g.by)} &middot; ${esc(g.genre)}</p><div class="stats"><span>${plays(g.plays)}</span></div></div><button class="play" data-play="1">PLAY</button></div><div id="stage"></div>
+ <p>${g.mine?'<button class="btn small" data-del="'+g.id+'">Delete my game</button> ':''}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv)},
+async create(){
+ if(!user)return needLogin();
+ const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
+ return panel('Workshop',`<p>Build your game in 3D: place parts, drop in premade structures and build everything in your browser.</p><p><a class="btn green" href="#workshop">Open Workshop</a></p>`)+
+ panel('Create a game',`<form class="form" id="cf"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required>
+ <label for="gg">Genre</label><select id="gg"><option>Adventure</option><option>Action</option><option>Racing</option><option>Puzzle</option><option>Simulation</option><option>Social</option></select>
+ <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140"></textarea>
+ <label for="gc">Game code (one HTML file, 200 KB max)</label><textarea id="gc" rows="8" placeholder="Paste your game as a single HTML file. It runs in a sandbox when people press PLAY."></textarea>
+ <p class="err" id="ce"></p><button class="btn green">Publish game</button></form>`)+
+ panel('Your games',mine.length?grid(mine):none('You have not published a game yet.'))},
+async workshop(){return panel('Workshop','<div id="ws-host"></div>')},
+async shop(){return panel('Shop',none('The shop is empty. Items will appear here when they are added.'))},
+async friends(){
+ if(!user)return needLogin();
+ const fr=(await api('GET','friends')).friends;
+ return panel('Friends',`<form class="chatform" id="af"><input type="text" id="fn" placeholder="Add a friend by username" aria-label="Friend username"><button class="btn small">Add</button></form><p class="err" id="fe"></p>`+
+  (fr.length?fr.map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}${x.mutual?'':' <small>(waiting for them to add you)</small>'}</span>${x.mutual?`<button class="btn small" data-chat="${esc(x.name)}">Chat</button>`:''}<button class="btn small" data-unf="${esc(x.name)}">Remove</button></div>`).join(''):none('You have not added any friends yet.')))+
+  (chatWith?panel('Chat with '+esc(chatWith),`<div class="chat" id="cl"></div><form class="chatform" id="mf"><input type="text" id="mt" maxlength="200" aria-label="Message" autocomplete="off"><button class="btn small">Send</button></form>`):'')},
+async settings(){
+ if(!user)return needLogin();
+ return panel('Settings',`<p>Signed in as <b>${esc(user.name)}</b>.</p><button class="btn" id="out">Log out</button>`)},
+async account(){
+ if(!user)return needLogin();
+ const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
+ return panel(esc(user.name),`<div class="row"><div class="av"></div><div class="grow">Level 1</div></div>`)+
+ panel('My Games',mine.length?grid(mine):none('No games yet.')+`<p><a href="#create">Create one</a></p>`)},
+async signup(){
+ return panel('Create your account',`<form class="form" id="su"><label for="u1">Username</label><input type="text" id="u1" maxlength="20" autocomplete="username" required>
+ <label for="e1">Email</label><input type="email" id="e1" autocomplete="email" required>
+ <label for="p1">Password (8+ characters)</label><input type="password" id="p1" autocomplete="new-password" required>
+ <label for="b1">Birth year</label><input type="text" id="b1" inputmode="numeric" maxlength="4" required>
+ <p class="err" id="ee"></p><button class="btn green">Sign up</button> <a href="#login">I already have an account</a></form>`)},
+async login(){
+ return panel('Log in',`<form class="form" id="li"><label for="lu">Username</label><input type="text" id="lu" autocomplete="username" required>
+ <label for="lp">Password</label><input type="password" id="lp" autocomplete="current-password" required><p class="err" id="le"></p>
+ <button class="btn">Log in</button> <a href="#signup">Create an account</a></form>`)}
+};
+
+let ws=null,net=null,state={you:'Guest',players:[]};
+const frameEl=()=>document.querySelector('.player');
+const toGame=m=>{const f=frameEl();if(f&&f.contentWindow)f.contentWindow.postMessage(m,'*')};
+function leave(){net=null;if(ws){const s=ws;ws=null;try{s.close()}catch(e){}}}
+window.addEventListener('message',e=>{
+ const f=frameEl();if(!f||e.source!==f.contentWindow)return;const d=e.data||{};
+ if(d.type==='gb:ready')toGame({type:'gb:init',you:state.you,players:state.players});
+ else if(d.type==='gb:send'&&ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d.data}))});
+function mount(room){
+ const st=$('#stage');
+ st.innerHTML='<iframe class="player" sandbox="allow-scripts" title="Game"></iframe>'+(room?'<div class="chat" id="rc"></div><form class="chatform" id="rf"><input type="text" id="rt" maxlength="200" aria-label="Server chat" autocomplete="off"><button class="btn small">Send</button><button class="btn small" type="button" data-leave="1">Leave server</button></form>':'');
+ st.firstChild.srcdoc=cur.code;
+ const f=$('#rf');if(f)f.onsubmit=ev=>{ev.preventDefault();const i=$('#rt');if(i.value.trim()&&ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:i.value}));i.value=''};
+ st.scrollIntoView({behavior:'smooth'});
+}
+function solo(){
+ if(!cur.playable)return $('#stage').innerHTML=none('This game has no playable content yet.');
+ if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
+ leave();state={you:user?user.name:'Guest',players:[user?user.name:'Guest']};mount(false);
+ api('POST','games/'+cur.id+'/play').catch(()=>{});
+}
+function mountWorld(m){
+ $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
+ const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
+ net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,net:{players:m.players,send},onStop:()=>{leave();render()}});
+}
+async function refreshServers(){
+ const b=$('#srv');if(!b||!cur||ws)return;
+ try{b.innerHTML=srvHtml((await api('GET','games/'+cur.id+'/servers')).servers)}catch(e){}
+}
+function join(id){
+ if(!user)return go('login');
+ if(!cur.playable)return toast('This game has no playable content yet.');
+ leave();
+ const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+id);
+ s.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
+  if(m.type==='init'){state={you:m.you,players:m.players};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
+  else if(m.type==='join'){state.players.push(m.player);if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
+  else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player);else toGame({type:'gb:leave',player:m.player})}
+  else if(m.type==='msg'){if(net)net.msg(m.from,m.data);else toGame({type:'gb:msg',from:m.from,data:m.data})}
+  else if(m.type==='chat'){const c=$('#rc');if(c){const p=document.createElement('p');p.innerHTML='<b>'+esc(m.from)+':</b> '+esc(m.text);c.appendChild(p);c.scrollTop=c.scrollHeight}}
+  else if(m.type==='error')toast(m.error)};
+ s.onclose=()=>{if(ws===s){ws=null;toast('Disconnected from the server.')}};
+ s.onerror=()=>toast('Could not connect to the server.');
+ api('POST','games/'+cur.id+'/play').catch(()=>{});
+}
+let tok=0;
+async function render(){
+ const my=++tok,[r,a]=(location.hash.slice(1)||'home').split('/');
+ clearInterval(poll);leave();if(r!=='friends')chatWith=null;
+ if(window.Workshop)Workshop.unmount();document.body.classList.toggle('ws',r==='workshop');
+ document.querySelectorAll('.nav a').forEach(x=>x.classList.toggle('on',x.getAttribute('href')==='#'+r));
+ $('#navUser').textContent=user?user.name:'Log in';$('#navUser').href=user?'#account':'#login';
+ let h;try{h=await (R[r]||R.home)(a)}catch(e){h=panel('Something went wrong',none(esc(e.message)+' Check your connection and refresh the page.'))}
+ if(my!==tok)return;
+ view.innerHTML=h;wire();window.scrollTo(0,0);
+ if(r==='workshop'&&window.Workshop)Workshop.mount($('#ws-host'));
+ if(chatWith){loadChat();poll=setInterval(loadChat,3000)}
+ if(r==='game'&&cur)poll=setInterval(refreshServers,5000);
+}
+const go=h=>{location.hash=h};
+async function loadChat(){
+ const c=$('#cl');if(!c||!chatWith)return;
+ try{const l=(await api('GET','chat/'+encodeURIComponent(chatWith))).messages;
+  c.innerHTML=l.length?l.map(m=>`<p class="${m.from===user.name?'me':''}"><b>${esc(m.from)}:</b> ${esc(m.text)}</p>`).join(''):none('No messages yet.');c.scrollTop=c.scrollHeight}catch(e){c.innerHTML=none(esc(e.message))}}
+function wire(){
+ const on=(id,errId,fn)=>{const e=$(id);if(e)e.addEventListener('submit',async ev=>{ev.preventDefault();const er=$(errId);if(er)er.textContent='';try{await fn()}catch(x){if(er)er.textContent=x.message;else toast(x.message)}})};
+ on('#su','#ee',async()=>{user=(await api('POST','signup',{name:$('#u1').value,email:$('#e1').value,password:$('#p1').value,born:$('#b1').value})).user;toast('Account created. Welcome, '+user.name+'!');go('home')});
+ on('#li','#le',async()=>{user=(await api('POST','login',{name:$('#lu').value,password:$('#lp').value})).user;toast('Logged in');go('home')});
+ on('#cf','#ce',async()=>{const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,code:$('#gc').value})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
+ on('#af','#fe',async()=>{await api('POST','friends',{name:$('#fn').value});render()});
+ on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
+ const o=$('#out');if(o)o.onclick=async()=>{await api('POST','logout');user=null;toast('Logged out');go('home')};
+}
+document.addEventListener('click',async e=>{
+ const t=e.target.closest('[data-game],[data-play],[data-join],[data-host],[data-leave],[data-chat],[data-unf],[data-del],[data-report]');if(!t)return;
+ const d=t.dataset;
+ try{
+  if(d.game)go('game/'+d.game);
+  else if(d.play!==undefined)solo();
+  else if(d.join)join(d.join);
+  else if(d.host){if(!user)return go('login');const r=await api('POST','games/'+cur.id+'/servers');await render();join(r.id)}
+  else if(d.leave){leave();render()}
+  else if(d.chat){chatWith=d.chat;render()}
+  else if(d.unf){await api('DELETE','friends/'+encodeURIComponent(d.unf));if(chatWith===d.unf)chatWith=null;render()}
+  else if(d.del){if(confirm('Delete this game for everyone? This cannot be undone.')){await api('DELETE','games/'+d.del);toast('Deleted');go('account')}}
+  else if(d.report){await api('POST','games/'+d.report+'/report');toast('Thanks. We will review this game.')}
+ }catch(x){toast(x.message)}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('card'))e.target.click()});
+$('#search').addEventListener('input',e=>{q=e.target.value;if(!location.hash.startsWith('#discover'))go('discover');else render()});
+window.addEventListener('hashchange',render);
+api('GET','me').then(r=>{user=r.user}).catch(()=>{}).then(render);
+})();
