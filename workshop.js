@@ -534,8 +534,8 @@ function closest(c,l,out){ // closest point on the solid, in the part's own (unr
  else out.set(clamp(l.x,-h[0],h[0]),clamp(l.y,-h[1],h[1]),clamp(l.z,-h[2],h[2]));
 }
 function stopPlay(silent){
- if(!PL)return;const H=PL;PL=null;
- cancelAnimationFrame(H.raf);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
+ if(!PL)return;const H=PL;PL=null;H.dead=true;
+ cancelAnimationFrame(H.raf);H.timers.forEach(clearTimeout);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
  if(H.ro)H.ro.disconnect();try{H.r.dispose()}catch(e){}
  H.host.innerHTML='';
  if(!silent&&H.opt.onStop)H.opt.onStop();
@@ -546,7 +546,8 @@ function play(host,world,opt){
  if(!T){host.appendChild(el('p','empty','This game needs three.js, which could not be loaded. Check your connection and refresh the page.'));return null}
  const parts=((world&&world.parts)||[]).slice(0,MAX_PARTS);
  const cv=el('canvas');cv.tabIndex=0;cv.setAttribute('aria-label','Game');host.appendChild(cv);
- const hud=el('div','wsp-hud');hud.appendChild(el('span','','Move: W A S D. Jump: Space. Look: drag. Zoom: wheel.'));
+ const ov=el('div','wsl');ov.setAttribute('role','status');ov.setAttribute('aria-live','polite');host.appendChild(ov);
+ const hud=el('div','wsp-hud'),hint=el('span','','Move: W A S D. Jump: Space. Look: drag. Zoom: wheel.');hint.style.visibility='hidden';hud.appendChild(hint);
  if(opt.onStop){const b=el('button','ws-btn','Stop');b.type='button';b.onclick=()=>stopPlay();hud.appendChild(b)}
  host.appendChild(hud);
  const r=new T.WebGLRenderer({canvas:cv,antialias:true});r.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
@@ -557,19 +558,13 @@ function play(host,world,opt){
  const s2=sun.shadow.camera;s2.left=s2.bottom=-90;s2.right=s2.top=90;s2.near=1;s2.far=300;sc.add(sun,sun.target);
  const cam=new T.PerspectiveCamera(65,1,.1,1500);
  const G=geometries(T),cols=[];let spawn=null;
- for(const p of parts){
-  const m=new T.Mesh(G[p.type]||G.block,new T.MeshStandardMaterial());m.rotation.order='YXZ';m.castShadow=m.receiveShadow=true;
-  paint(m,p);m.updateMatrixWorld(true);sc.add(m);
-  if(p.collide!==false)cols.push({type:p.type,h:p.size.map(v=>v/2),pos:m.position.clone(),q:m.quaternion.clone(),inv:m.quaternion.clone().invert(),R:Math.hypot(p.size[0],p.size[1],p.size[2])/2});
-  if(p.spawn&&!spawn)spawn=p;
- }
  // avatar: a simple blocky character
  const av=new T.Group(),bx=(w,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:c,roughness:.6}));m.position.set(x,y,0);m.castShadow=true;av.add(m)};
  bx(1.8,2,1,0x2f7bff,0,2.7);bx(.8,1.7,.9,0x27408b,-.5,.85);bx(.8,1.7,.9,0x27408b,.5,.85);bx(.6,1.9,.8,0xffd23f,-1.25,2.7);bx(.6,1.9,.8,0xffd23f,1.25,2.7);
  const head=new T.Mesh(new T.SphereGeometry(.65,20,14),new T.MeshStandardMaterial({color:0xffd23f,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
- sc.add(av);
- const pos=new T.Vector3(),sp=spawn?[spawn.pos[0],spawn.pos[1]+spawn.size[1]/2+.3,spawn.pos[2]]:[0,4,0];
- let vy=0,grounded=false,face=0;const respawn=()=>{pos.set(sp[0],sp[1],sp[2]);vy=0};respawn();
+ av.visible=false;sc.add(av);
+ const pos=new T.Vector3();let sp=[0,4,0];
+ let vy=0,grounded=false,face=0;const respawn=()=>{pos.set(sp[0],sp[1],sp[2]);vy=0};
  const cm={yaw:0,pitch:.38,dist:20},keys={},info={up:false,ceil:false,side:false};
  const tS=new T.Vector3(),tL=new T.Vector3(),tQ=new T.Vector3(),tD=new T.Vector3();
  function resolve(p,inf){
@@ -608,7 +603,7 @@ function play(host,world,opt){
   if(info.ceil&&vy>0)vy=0;
   if(pos.y<-250)respawn();
  }
- const H=PL={raf:0,ls:[],opt,host,r,ro:null};
+ const H=PL={raf:0,ls:[],opt,host,r,ro:null,timers:[],dead:false};
  const lis=(t,e,f,o)=>{t.addEventListener(e,f,o);H.ls.push([t,e,f,o])};
  lis(window,'keydown',e=>{const t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
   if(e.code==='Escape'&&opt.onStop){stopPlay();return}
@@ -622,17 +617,50 @@ function play(host,world,opt){
  const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
  H.ro=new ResizeObserver(resize);H.ro.observe(host);resize();
  cv.focus({preventScroll:true});
- let last=performance.now(),acc=0;
- const loop=now=>{
-  H.raf=requestAnimationFrame(loop);acc+=Math.min(.1,(now-last)/1000);last=now;
-  let n=0;while(acc>=STEP&&n<6){step(STEP);acc-=STEP;n++}if(n===6)acc=0;
-  av.position.copy(pos);let da=face-av.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));av.rotation.y+=da*.25;
-  const cp=Math.cos(cm.pitch),ty=pos.y+3.2;
-  cam.position.set(pos.x+cm.dist*cp*Math.sin(cm.yaw),ty+cm.dist*Math.sin(cm.pitch),pos.z+cm.dist*cp*Math.cos(cm.yaw));
-  cam.lookAt(pos.x,ty,pos.z);sun.position.set(pos.x+60,100,pos.z+40);sun.target.position.copy(pos);
-  r.render(sc,cam);
- };
- H.raf=requestAnimationFrame(loop);
+
+ function begin(){
+  respawn();av.visible=true;hint.style.visibility='visible';
+  let last=performance.now(),acc=0;
+  const loop=now=>{
+   H.raf=requestAnimationFrame(loop);acc+=Math.min(.1,(now-last)/1000);last=now;
+   let n=0;while(acc>=STEP&&n<6){step(STEP);acc-=STEP;n++}if(n===6)acc=0;
+   av.position.copy(pos);let da=face-av.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));av.rotation.y+=da*.25;
+   const cp=Math.cos(cm.pitch),ty=pos.y+3.2;
+   cam.position.set(pos.x+cm.dist*cp*Math.sin(cm.yaw),ty+cm.dist*Math.sin(cm.pitch),pos.z+cm.dist*cp*Math.cos(cm.yaw));
+   cam.lookAt(pos.x,ty,pos.z);sun.position.set(pos.x+60,100,pos.z+40);sun.target.position.copy(pos);
+   r.render(sc,cam);
+  };
+  H.raf=requestAnimationFrame(loop);
+ }
+
+ // launch sequence: splash screen, then a "Building parts" screen that tracks the real build, then the game
+ const reduce=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+ const sleep=ms=>new Promise(ok=>H.timers.push(setTimeout(ok,ms)));
+ (async()=>{
+  const splash=el('div','wsl-screen wsl-splash'),logo=el('img','wsl-logo');logo.src='logo.png';logo.alt='';logo.onerror=()=>logo.remove();
+  splash.appendChild(logo);splash.appendChild(el('div','wsl-big','GRIDBOUND is launching'));splash.appendChild(el('div','wsl-buckle','Buckle Up!'));
+  ov.appendChild(splash);
+  await sleep(reduce?900:2200);if(H.dead)return;
+  splash.remove();
+  const ld=el('div','wsl-screen wsl-load'),ttl=el('div','wsl-big','Building parts'),bar=el('div','wsl-bar'),fill=el('i'),cnt=el('div','wsl-count',parts.length?'0 of '+parts.length+' parts':'Getting things ready');
+  ttl.appendChild(el('span','wsl-dots','...'));bar.appendChild(fill);ld.append(ttl,bar,cnt);ov.appendChild(ld);
+  const stepN=Math.max(1,Math.ceil(parts.length/16));
+  for(let i=0;i<parts.length;i+=stepN){
+   for(const p of parts.slice(i,i+stepN)){
+    const m=new T.Mesh(G[p.type]||G.block,new T.MeshStandardMaterial());m.rotation.order='YXZ';m.castShadow=m.receiveShadow=true;
+    paint(m,p);m.updateMatrixWorld(true);sc.add(m);
+    if(p.collide!==false)cols.push({type:p.type,h:p.size.map(v=>v/2),pos:m.position.clone(),q:m.quaternion.clone(),inv:m.quaternion.clone().invert(),R:Math.hypot(p.size[0],p.size[1],p.size[2])/2});
+    if(p.spawn&&!spawn)spawn=p;
+   }
+   const done=Math.min(parts.length,i+stepN);fill.style.width=(done/parts.length*100)+'%';cnt.textContent=done+' of '+parts.length+' parts';
+   await sleep(reduce?20:110);if(H.dead)return;
+  }
+  if(spawn)sp=[spawn.pos[0],spawn.pos[1]+spawn.size[1]/2+.3,spawn.pos[2]];
+  fill.style.width='100%';cnt.textContent=parts.length?'All '+parts.length+' parts built':'Ready';
+  await sleep(reduce?200:450);if(H.dead)return;
+  ov.classList.add('out');H.timers.push(setTimeout(()=>ov.remove(),450));
+  begin();
+ })();
  return {stop:()=>stopPlay(true)};
 }
 function testPlay(){
