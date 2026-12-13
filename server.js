@@ -156,7 +156,12 @@ function wsParse(c,room){
   const now=Date.now();if(now-c.t>1000){c.t=now;c.n=0}if(++c.n>40)continue;
   let m;try{m=JSON.parse(pl.toString())}catch(e){continue}
   if(m.type==='send'){if(JSON.stringify(m.data===undefined?null:m.data).length>2000)continue;for(const o of room.clients)if(o!==c)wsSend(o,{type:'msg',from:c.name,data:m.data})}
-  else if(m.type==='chat'){const t=String(m.text||'').trim().slice(0,200);if(t)for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:t})}
+  else if(m.type==='chat'){
+   const t=String(m.text||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,200);if(!t)continue;
+   c.ct=(c.ct||[]).filter(x=>now-x<10000); // at most 6 messages every 10 seconds
+   if(c.ct.length>=6){wsSend(c,{type:'error',error:'You are sending messages too fast.'});continue}
+   c.ct.push(now);for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:t});
+  }
  }
 }
 setInterval(()=>{ // keep connections alive through proxies, and tidy up empty servers

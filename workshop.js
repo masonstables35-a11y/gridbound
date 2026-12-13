@@ -621,6 +621,7 @@ function play(host,world,opt){
  const lis=(t,e,f,o)=>{t.addEventListener(e,f,o);H.ls.push([t,e,f,o])};
  lis(window,'keydown',e=>{const t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
   if(e.code==='Escape'){e.preventDefault();toggleMenu();return}
+  if(e.code==='Enter'&&net&&!menuOpen){e.preventDefault();openChat();return}
   if(menuOpen)return;
   keys[e.code]=1;if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()});
  lis(window,'keyup',e=>{delete keys[e.code]});lis(window,'blur',()=>{for(const k in keys)delete keys[k]});
@@ -647,6 +648,27 @@ function play(host,world,opt){
  const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true)};
  const onLeave=n=>{names=names.filter(x=>x!==n);const o=remotes.get(n);if(o){sc.remove(o.g);remotes.delete(n)}};
 
+ // chat (only on live servers): Enter opens the box, Enter sends, Esc cancels
+ let cl=null,ci=null;
+ if(net){
+  hint.textContent+=' Chat: Enter.';
+  cl=el('div','wsc');cl.setAttribute('aria-live','polite');host.appendChild(cl);
+  ci=el('input','wsc-in');ci.type='text';ci.maxLength=200;ci.hidden=true;ci.placeholder='Type a message and press Enter';ci.setAttribute('aria-label','Chat message');host.appendChild(ci);
+  ci.onkeydown=e=>{
+   e.stopPropagation();
+   if(e.key==='Enter'){const t=ci.value.trim();if(t&&net.chat)net.chat(t);ci.value='';closeChat()}
+   else if(e.key==='Escape'){ci.value='';closeChat()}
+  };
+ }
+ function openChat(){if(!ci||menuOpen)return;for(const k in keys)delete keys[k];ci.hidden=false;cl.classList.add('open');ci.focus()}
+ function closeChat(){if(!ci)return;ci.hidden=true;cl.classList.remove('open');cv.focus({preventScroll:true})}
+ const onChat=(from,text)=>{
+  if(!cl)return;
+  const p=el('p','new');p.appendChild(el('b','',from+': '));p.appendChild(document.createTextNode(String(text).slice(0,200)));
+  cl.appendChild(p);while(cl.children.length>40)cl.firstChild.remove();cl.scrollTop=cl.scrollHeight;
+  H.timers.push(setTimeout(()=>p.classList.add('old'),12000));
+ };
+
  // pause menu and leaderboard
  let menuOpen=false;
  const menu=el('div','wsm'),card=el('div','wsm-card');menu.hidden=true;card.appendChild(el('h3','','Menu'));const plist=el('p','wsm-players');if(net)card.appendChild(plist);
@@ -655,7 +677,7 @@ function play(host,world,opt){
  card.appendChild(el('p','wsm-ver','Workshop build '+BUILD));
  menu.appendChild(card);host.appendChild(menu);
  function toggleMenu(v){
-  menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;
+  menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;if(menuOpen)closeChat();
   if(menuOpen&&net)plist.textContent='On this server ('+names.length+'): '+names.join(', ');
   if(menuOpen){for(const k in keys)delete keys[k];card.querySelector('button').focus()}else cv.focus({preventScroll:true});
  }
@@ -730,7 +752,7 @@ function play(host,world,opt){
   ov.classList.add('out');H.timers.push(setTimeout(()=>ov.remove(),450));
   begin();
  })();
- return {stop:()=>stopPlay(true),join:onJoin,leave:onLeave,msg:onMsg};
+ return {stop:()=>stopPlay(true),join:onJoin,leave:onLeave,msg:onMsg,chat:onChat};
 }
 function testPlay(){
  if(S.playing)return;
