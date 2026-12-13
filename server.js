@@ -4,7 +4,7 @@ const PORT=process.env.PORT||3000, DIR=process.env.DATA_DIR||__dirname, FILE=pat
 let db={users:{},sessions:{},games:[],chats:{}};
 try{db=Object.assign(db,JSON.parse(fs.readFileSync(FILE,'utf8')))}catch(e){}
 let t=null;const save=()=>{clearTimeout(t);t=setTimeout(()=>{try{fs.writeFileSync(FILE+'.tmp',JSON.stringify(db));fs.renameSync(FILE+'.tmp',FILE)}catch(e){console.error('save failed',e)}},300)};
-const STATIC={'/':'index.html','/index.html':'index.html','/style.css':'style.css','/app.js':'app.js','/logo.png':'logo.png'};
+const STATIC={'/':'index.html','/index.html':'index.html','/style.css':'style.css','/app.js':'app.js','/workshop.js':'workshop.js','/workshop.css':'workshop.css','/logo.png':'logo.png'};
 const MIME={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',png:'image/png'};
 const hits=new Map();
 function limited(ip,key,max,ms){const k=ip+key,n=Date.now(),a=(hits.get(k)||[]).filter(x=>n-x<ms);a.push(n);hits.set(k,a);return a.length>max}

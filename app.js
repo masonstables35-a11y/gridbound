@@ -34,12 +34,14 @@ async game(id){
 async create(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
- return panel('Create a game',`<form class="form" id="cf"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required>
+ return panel('Workshop',`<p>Build your game in 3D: place parts, drop in premade structures and build everything in your browser.</p><p><a class="btn green" href="#workshop">Open Workshop</a></p>`)+
+ panel('Create a game',`<form class="form" id="cf"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required>
  <label for="gg">Genre</label><select id="gg"><option>Adventure</option><option>Action</option><option>Racing</option><option>Puzzle</option><option>Simulation</option><option>Social</option></select>
  <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140"></textarea>
  <label for="gc">Game code (one HTML file, 200 KB max)</label><textarea id="gc" rows="8" placeholder="Paste your game as a single HTML file. It runs in a sandbox when people press PLAY."></textarea>
  <p class="err" id="ce"></p><button class="btn green">Publish game</button></form>`)+
  panel('Your games',mine.length?grid(mine):none('You have not published a game yet.'))},
+async workshop(){return panel('Workshop','<div id="ws-host"></div>')},
 async shop(){return panel('Shop',none('The shop is empty. Items will appear here when they are added.'))},
 async friends(){
  if(!user)return needLogin();
@@ -107,11 +109,13 @@ let tok=0;
 async function render(){
  const my=++tok,[r,a]=(location.hash.slice(1)||'home').split('/');
  clearInterval(poll);leave();if(r!=='friends')chatWith=null;
+ if(window.Workshop)Workshop.unmount();document.body.classList.toggle('ws',r==='workshop');
  document.querySelectorAll('.nav a').forEach(x=>x.classList.toggle('on',x.getAttribute('href')==='#'+r));
  $('#navUser').textContent=user?user.name:'Log in';$('#navUser').href=user?'#account':'#login';
  let h;try{h=await (R[r]||R.home)(a)}catch(e){h=panel('Something went wrong',none(esc(e.message)+' Check your connection and refresh the page.'))}
  if(my!==tok)return;
  view.innerHTML=h;wire();window.scrollTo(0,0);
+ if(r==='workshop'&&window.Workshop)Workshop.mount($('#ws-host'));
  if(chatWith){loadChat();poll=setInterval(loadChat,3000)}
 }
 const go=h=>{location.hash=h};
