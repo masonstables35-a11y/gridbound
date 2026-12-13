@@ -73,9 +73,20 @@ async function api(req,res,p,url){
   const g={id:crypto.randomBytes(6).toString('hex'),name,by:u.name,genre:String(b.genre||'Adventure').slice(0,20),desc:String(b.desc||'').trim().slice(0,140)||'No description yet.',plays:0,code,world,reports:0,created:Date.now()};
   db.games.push(g);save();return send(res,200,{game:pub(g)});
  }
- let m=p.match(/^games\/(\w+)(?:\/(play|report|servers))?$/);
+ let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard))?$/);
  if(m){
   const g=db.games.find(x=>x.id===m[1]);if(!g)return fail(res,404,'That game does not exist.');
+ if(m[2]==='leaderboard'&&M==='GET'){
+   const l=Object.values(g.board||{}).sort((a,c)=>c.secs-a.secs).slice(0,10).map(x=>({name:x.name,secs:Math.round(x.secs)}));
+   return send(res,200,{board:l});
+  }
+  if(m[2]==='ping'&&M==='POST'){ // time played: counted by the server from the gaps between pings, so it can't be faked
+   if(!u)return fail(res,401,'Log in to be on the leaderboard.');
+   if(limited(u.name,'ping'+g.id,6,60000))return fail(res,429,'Slow down.');
+   g.board=g.board||{};const k=u.name.toLowerCase(),e=g.board[k]||(g.board[k]={name:u.name,secs:0,last:0}),n=Date.now();
+   const gap=e.last?(n-e.last)/1000:0;if(gap>=5)e.secs+=Math.min(gap,35);e.last=n;save();
+   return send(res,200,{ok:1});
+  }
   if(m[2]==='servers'){
    if(M==='GET')return send(res,200,{servers:[...rooms.values()].filter(r=>r.gameId===g.id).map(r=>({id:r.id,host:r.host,players:r.clients.size,max:r.max}))});
    if(M==='POST'){
@@ -160,7 +171,7 @@ const srv=http.createServer((req,res)=>{
  if(url.pathname.startsWith('/api/'))return api(req,res,url.pathname.slice(5).replace(/\/$/,''),url).catch(e=>{console.error(e);fail(res,500,'Server error.')});
  const f=STATIC[url.pathname];
  if(!f){res.writeHead(404);return res.end('Not found')}
- fs.readFile(path.join(__dirname,f),(e,d)=>{if(e){res.writeHead(404);return res.end('Missing '+f)}res.writeHead(200,{'Content-Type':MIME[f.split('.').pop()],'X-Content-Type-Options':'nosniff'});res.end(d)});
+ fs.readFile(path.join(__dirname,f),(e,d)=>{if(e){res.writeHead(404);return res.end('Missing '+f)}res.writeHead(200,{'Content-Type':MIME[f.split('.').pop()],'X-Content-Type-Options':'nosniff','Cache-Control':'no-cache'});res.end(d)});
 }).listen(PORT,()=>console.log('GRIDBOUND running on port '+PORT));
 
 srv.on('upgrade',(req,socket)=>{

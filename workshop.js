@@ -3,7 +3,7 @@
    Needs three.js (r128) loaded before this file. */
 (function(){
 'use strict';
-const KEY='gb_workshop_v1', MAX_PARTS=1000;
+const KEY='gb_workshop_v1', MAX_PARTS=1000, BUILD='2026-12-13 fullscreen';
 const MATS={Plastic:{r:.55,m:0},Metal:{r:.3,m:.85},Matte:{r:1,m:0},Neon:{r:.4,m:0,e:1}};
 const AXC=[0xff4a4a,0x3fd23f,0x4a74ff], AXV=[[1,0,0],[0,1,0],[0,0,1]];
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -535,8 +535,10 @@ function closest(c,l,out){ // closest point on the solid, in the part's own (unr
 }
 function stopPlay(silent){
  if(!PL)return;const H=PL;PL=null;H.dead=true;
- cancelAnimationFrame(H.raf);H.timers.forEach(clearTimeout);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
+ cancelAnimationFrame(H.raf);clearInterval(H.iv);clearInterval(H.bt);H.timers.forEach(clearTimeout);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
  if(H.ro)H.ro.disconnect();try{H.r.dispose()}catch(e){}
+ H.host.classList.remove('wsfull');document.documentElement.classList.remove('wsfs');
+ if(document.fullscreenElement){try{document.exitFullscreen().catch(()=>{})}catch(e){}}
  H.host.innerHTML='';
  if(!silent&&H.opt.onStop)H.opt.onStop();
 }
@@ -545,11 +547,12 @@ function play(host,world,opt){
  const T=window.THREE;
  if(!T){host.appendChild(el('p','empty','This game needs three.js, which could not be loaded. Check your connection and refresh the page.'));return null}
  const parts=((world&&world.parts)||[]).slice(0,MAX_PARTS);
+ host.classList.add('wsfull');document.documentElement.classList.add('wsfs');
+ try{const fs=host.requestFullscreen&&host.requestFullscreen();if(fs&&fs.catch)fs.catch(()=>{})}catch(e){}
  const cv=el('canvas');cv.tabIndex=0;cv.setAttribute('aria-label','Game');host.appendChild(cv);
  const ov=el('div','wsl');ov.setAttribute('role','status');ov.setAttribute('aria-live','polite');host.appendChild(ov);
- const hud=el('div','wsp-hud'),hint=el('span','','Move: W A S D. Jump: Space. Look: drag. Zoom: wheel.');hint.style.visibility='hidden';hud.appendChild(hint);
- if(opt.onStop){const b=el('button','ws-btn','Stop');b.type='button';b.onclick=()=>stopPlay();hud.appendChild(b)}
- host.appendChild(hud);
+ const hud=el('div','wsp-hud'),mb=el('button','ws-btn','Menu'),lb=el('button','ws-btn','Leaderboard'),hint=el('span','wsp-hint','Move: W A S D. Jump: Space. Look: drag. Zoom: wheel. Menu: Esc.');
+ mb.type=lb.type='button';mb.title='Open the menu (Esc)';hint.style.visibility='hidden';hud.append(mb,hint,lb);host.appendChild(hud);
  const r=new T.WebGLRenderer({canvas:cv,antialias:true});r.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
  r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;
  const sc=new T.Scene();sc.background=new T.Color(0xa9cdf5);sc.fog=new T.Fog(0xa9cdf5,200,600);
@@ -586,7 +589,8 @@ function play(host,world,opt){
  }
  const probe=new T.Vector3(),pinfo={up:false,ceil:false,side:false};
  const blocked=p=>{probe.copy(p);resolve(probe,pinfo);return probe.distanceTo(p)>.02};
- const dirKey=(a,b)=>(keys[a[0]]||keys[a[1]]?1:0)-(keys[b[0]]||keys[b[1]]?1:0);
+ const NONE={};
+ const dirKey=(a,b)=>{const k=menuOpen?NONE:keys;return (k[a[0]]||k[a[1]]?1:0)-(k[b[0]]||k[b[1]]?1:0)};
  function step(dt){
   const f=dirKey(['KeyW','ArrowUp'],['KeyS','ArrowDown']),rt=dirKey(['KeyD','ArrowRight'],['KeyA','ArrowLeft']);
   let mx=-Math.sin(cm.yaw)*f+Math.cos(cm.yaw)*rt,mz=-Math.cos(cm.yaw)*f-Math.sin(cm.yaw)*rt;
@@ -596,7 +600,7 @@ function play(host,world,opt){
   if(info.side&&ml>0&&grounded&&Math.hypot(pos.x-ox,pos.z-oz)<Math.hypot(dx,dz)*.6){ // walk up small steps
    const t=new T.Vector3(ox+dx,oy+1.3,oz+dz);if(!blocked(t)){pos.copy(t);vy=0}
   }
-  if(keys.Space&&grounded){vy=50;grounded=false}
+  if(!menuOpen&&keys.Space&&grounded){vy=50;grounded=false}
   vy=Math.max(-150,vy-196*dt);pos.y+=vy*dt;resolve(pos,info);
   grounded=false;
   if(info.up&&vy<=0){vy=0;grounded=true}
@@ -606,7 +610,8 @@ function play(host,world,opt){
  const H=PL={raf:0,ls:[],opt,host,r,ro:null,timers:[],dead:false};
  const lis=(t,e,f,o)=>{t.addEventListener(e,f,o);H.ls.push([t,e,f,o])};
  lis(window,'keydown',e=>{const t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
-  if(e.code==='Escape'&&opt.onStop){stopPlay();return}
+  if(e.code==='Escape'){e.preventDefault();toggleMenu();return}
+  if(menuOpen)return;
   keys[e.code]=1;if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()});
  lis(window,'keyup',e=>{delete keys[e.code]});lis(window,'blur',()=>{for(const k in keys)delete keys[k]});
  let drag=null;
@@ -614,12 +619,44 @@ function play(host,world,opt){
  lis(cv,'pointermove',e=>{if(!drag)return;cm.yaw-=(e.clientX-drag.x)*.005;cm.pitch=clamp(cm.pitch+(e.clientY-drag.y)*.005,-.15,1.3);drag.x=e.clientX;drag.y=e.clientY});
  lis(cv,'pointerup',()=>{drag=null});lis(cv,'contextmenu',e=>e.preventDefault());
  lis(cv,'wheel',e=>{e.preventDefault();cm.dist=clamp(cm.dist*Math.exp(e.deltaY*.001),6,80)},{passive:false});
+
+ // pause menu and leaderboard
+ let menuOpen=false;
+ const menu=el('div','wsm'),card=el('div','wsm-card');menu.hidden=true;card.appendChild(el('h3','','Menu'));
+ const mbtn=(t,fn,cls)=>{const b=el('button','btn '+(cls||''),t);b.type='button';b.onclick=fn;card.appendChild(b)};
+ mbtn('Resume',()=>toggleMenu(false),'green');mbtn('Respawn',()=>{respawn();toggleMenu(false)});mbtn('Leave game',()=>stopPlay());
+ card.appendChild(el('p','wsm-ver','Workshop build '+BUILD));
+ menu.appendChild(card);host.appendChild(menu);
+ function toggleMenu(v){
+  menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;
+  if(menuOpen){for(const k in keys)delete keys[k];card.querySelector('button').focus()}else cv.focus({preventScroll:true});
+ }
+ mb.onclick=()=>toggleMenu();
+ const bp=el('div','wslb');bp.hidden=true;host.appendChild(bp);let bOpen=false;
+ const fmt=s=>s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':s>=60?Math.floor(s/60)+'m':Math.round(s)+'s';
+ async function loadBoard(){
+  const note=t=>el('p','wslb-note',t);
+  if(!opt.gameId){bp.replaceChildren(el('h3','','Leaderboard'),note('Publish this game to give it a leaderboard.'));return}
+  try{
+   const j=await (await fetch('/api/games/'+opt.gameId+'/leaderboard')).json();if(H.dead)return;
+   const kids=[el('h3','','Leaderboard: time played')];
+   if(!j.board||!j.board.length)kids.push(note('No one is on the board yet. Log in and play to get on it.'));
+   else{const ol=el('ol');j.board.forEach(x=>{const li=el('li',x.name===opt.you?'me':'');li.appendChild(el('span','',x.name));li.appendChild(el('b','',fmt(x.secs)));ol.appendChild(li)});kids.push(ol)}
+   if(!opt.you||opt.you==='Guest')kids.push(note('Log in to appear on the leaderboard.'));
+   bp.replaceChildren(...kids);
+  }catch(e){if(!H.dead)bp.replaceChildren(el('h3','','Leaderboard'),note('Could not load the leaderboard.'))}
+ }
+ lb.onclick=()=>{bOpen=!bOpen;bp.hidden=!bOpen;clearInterval(H.bt);if(bOpen){loadBoard();H.bt=setInterval(loadBoard,15000)}};
  const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
  H.ro=new ResizeObserver(resize);H.ro.observe(host);resize();
  cv.focus({preventScroll:true});
 
  function begin(){
   respawn();av.visible=true;hint.style.visibility='visible';
+  if(opt.gameId&&opt.you&&opt.you!=='Guest'){ // count time played for the leaderboard
+   const ping=()=>{if(!document.hidden)fetch('/api/games/'+opt.gameId+'/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})};
+   ping();H.iv=setInterval(ping,30000);
+  }
   let last=performance.now(),acc=0;
   const loop=now=>{
    H.raf=requestAnimationFrame(loop);acc+=Math.min(.1,(now-last)/1000);last=now;

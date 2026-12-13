@@ -68,3 +68,22 @@ body.ws .logo img{width:min(320px,70%)}
 @keyframes wsl-dots{from{width:0}to{width:1.2em}}
 .wsp-hud{z-index:11}
 @media (prefers-reduced-motion:reduce){.wsl-logo,.wsl-buckle,.wsl-dots{animation:none}.wsl{transition:none}}
+
+/* full-screen play, pause menu, leaderboard */
+html.wsfs{overflow:hidden}
+.wsplay.wsfull,.ws-view .wsplay.wsfull{position:fixed;inset:0;z-index:100;width:100%;height:100%;margin:0;border:0;border-radius:0}
+.wsp-hint{text-align:center;font-size:14px;padding:0 8px}
+.wsm{position:absolute;inset:0;z-index:12;display:grid;place-items:center;background:rgba(10,36,88,.6)}
+.wsm[hidden],.wslb[hidden]{display:none}
+.wsm-card{background:#fff;border:2px solid var(--navy);border-radius:10px;padding:14px 18px 18px;width:min(280px,90%);display:flex;flex-direction:column;gap:8px}
+.wsm-card h3{margin:0 0 4px;color:var(--ink);font-size:20px}
+.wsm-card .btn{padding:10px 16px;font-size:15px}
+.wslb{position:absolute;right:10px;top:54px;z-index:11;width:min(280px,calc(100% - 20px));max-height:60%;overflow:auto;background:rgba(255,255,255,.96);border:2px solid var(--navy);border-radius:8px;padding:8px 12px 10px;color:var(--text)}
+.wslb h3{margin:0 0 6px;font-size:16px;color:var(--ink)}
+.wslb ol{margin:0;padding-left:22px}
+.wslb li{padding:3px 0;border-bottom:1px solid var(--sky)}
+.wslb li span{display:inline-block;max-width:58%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.wslb li b{float:right;color:var(--navy2)}
+.wslb li.me{background:var(--pale);font-weight:bold}
+.wslb-note{margin:6px 0 0;font-size:13px;color:#4a69a5}
+.wsm-ver{margin:6px 0 0;font-size:12px;color:#4a69a5;text-align:center}
