@@ -314,7 +314,7 @@ function wsParse(c,room){
    if(c.ct.length>=6){wsSend(c,{type:'error',error:'You are sending messages too fast.'});continue}
    c.ct.push(now);
    const mu=room.muted&&room.muted.get(c.name.toLowerCase());if(mu!==undefined&&(mu===0||mu>now)){sysTo(c,'You are muted on this server.');continue}
-   for(const o of room.clients)if(!o.kid)wsSend(o,{type:'chat',from:c.name,text:t}); // typed text is never sent to under-13s
+   for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:t}); // everyone sees typed chat, including under-13s (they just cannot type)
   }
   else if(m.type==='quick'){ // chat wheel: the client sends a number, the server turns it into one of our fixed phrases
    const ph=Number.isInteger(m.id)?QUICK[m.id]:undefined;if(ph===undefined)continue;
@@ -338,7 +338,7 @@ function runCmd(c,room,t){
  const guard=o=>{const ou=db.users[o.name.toLowerCase()];return isOwner(ou)||(isStaff(ou)&&!staff)}; // nobody can touch the owner; only staff can touch staff
  if(k==='help')return say('Commands: /players, /kick name [reason], /ban name [30m|1h|1d|7d|perm] [reason], /unban name, /bans, /mute name [minutes], /unmute name, /respawn name|all, /announce message'+(staff?', /siteban name [duration] [reason], /siteunban name':''));
  if(k==='players')return say('Players ('+room.clients.size+'): '+[...room.clients].map(o=>o.name).join(', '));
- if(k==='announce'){const x=a.join(' ').trim();if(!x)return say('Usage: /announce message');for(const o of room.clients)if(!o.kid)sysTo(o,'ANNOUNCEMENT: '+x);return}
+ if(k==='announce'){const x=a.join(' ').trim();if(!x)return say('Usage: /announce message');for(const o of room.clients)sysTo(o,'ANNOUNCEMENT: '+x);return}
  if(k==='kick'){
   const o=find(a[0]);if(!o)return say('That player is not on this server. Usage: /kick name [reason]');
   if(o===c)return say('You cannot kick yourself.');if(guard(o))return say('You cannot kick '+o.name+'.');
