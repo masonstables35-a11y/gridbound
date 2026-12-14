@@ -5,7 +5,7 @@ let user=null,q='',chatWith=null,poll=null,cur=null;
 async function api(m,u,b){
  const r=await fetch('/api/'+u,{method:m,headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong.');return j}
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2600)}
+function toast(m,ms){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),ms||2600)}
 const panel=(t,b,l)=>`<section class="panel"><h2>${t}${l||''}</h2><div class="body">${b}</div></section>`;
 const plays=n=>`${n} ${n===1?'play':'plays'}`;
 const thumb=g=>g.thumb?`<div class="thumb"><img src="/api/games/${g.id}/thumb?v=${g.tv}" alt="" loading="lazy"></div>`:`<div class="thumb">${esc(g.name[0])}</div>`;
@@ -19,27 +19,63 @@ const serversPanel=(g,sv,err)=>g.playable?panel('PLAY WITH OTHERS',
  (user?'':`<p class="note">You need to be logged in to play with others. <a href="#login">Log in</a> or <a href="#signup">sign up</a>.</p>`)+
  `<p><button class="btn green big" data-quick="1">JOIN A SERVER</button> <button class="btn big" data-host="1">Start a new server</button></p>
  <p class="err" id="srvmsg">${err?esc(err):''}</p><h3 class="srvh">Servers running now</h3><div id="srv">${srvHtml(sv)}</div><p class="note"><small>Site build ${BUILD}</small></p>`):'';
+const num=n=>Number(n||0).toLocaleString();
+const when=t=>new Date(t).toLocaleDateString(undefined,{year:'numeric',month:'long',day:'numeric'});
+const ago=t=>{const s=Math.max(1,Math.round((Date.now()-t)/1000));return s<60?s+'s ago':s<3600?Math.round(s/60)+'m ago':s<86400?Math.round(s/3600)+'h ago':Math.round(s/86400)+'d ago'};
+const untilTxt=b=>b.until?'until '+new Date(b.until).toLocaleString():'permanently';
+const roleOf=u=>u.owner?'Owner':u.staff?'Moderator':'';
+const badge=r=>r?` <span class="badge">${esc(r)}</span>`:'';
+const REASONS=['Inappropriate content','Harassment or bullying','Cheating or exploits','Scam or impersonation','Spam','Other'];
+const DUR='<option value="1h">1 hour</option><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="perm">Permanent</option>';
+const statBar=s=>`<section class="statbar" aria-label="Site stats"><div>Total Number of Registered Accounts: <b id="cntReg">${num(s.accounts)}</b></div><div><span class="live" aria-hidden="true"></span>Players Online: <b id="cntOn">${num(s.online)}</b></div></section>`;
+const newsPanel=n=>panel('GRIDBOUND News',`<p id="newsBody" class="newsText${n.text?'':' empty'}">${n.text?esc(n.text):'No news yet.'}</p>`+(user&&user.owner?`<form id="nf" class="form"><label for="nt">Update the news</label><textarea id="nt" rows="3" maxlength="600">${esc(n.text||'')}</textarea><p class="err" id="nerr"></p><button class="btn small green">Post news</button></form>`:''));
+const banRow=(b,attr)=>`<div class="row"><div class="grow"><b>${esc(b.name)}</b> <small>banned ${untilTxt(b)}${b.by?' by '+esc(b.by):''}</small>${b.reason?`<br><small>${esc(b.reason)}</small>`:''}</div><button class="btn small" ${attr}="${esc(b.name)}">Unban</button></div>`;
+const repRow=(r,open)=>{
+ const tgt=r.type==='game'?`<a href="#game/${esc(r.targetId)}">${esc(r.target)}</a> <small>by ${esc(r.owner)}</small>`:`<a href="#profile/${esc(r.target)}">${esc(r.target)}</a>`,who=r.type==='game'?r.owner:r.target;
+ return `<div class="row rep"><div class="grow"><span class="pill">${r.type==='game'?'Game':'Player'}</span> <b>${tgt}</b><br>Reason: <b>${esc(r.reason)}</b>${r.details?`<br><small>&ldquo;${esc(r.details)}&rdquo;</small>`:''}<br><small>Reported by ${esc(r.by)} &middot; ${ago(r.at)}${open?'':' &middot; '+esc(r.status)+(r.closedBy?' by '+esc(r.closedBy):'')}</small></div>`+
+ (open?`<div class="acts"><button class="btn small" data-prefill="${esc(who)}">Ban ${r.type==='game'?'creator':'player'}</button>${r.type==='game'?`<button class="btn small" data-del="${esc(r.targetId)}" data-stay="1">Delete game</button>`:''}<button class="btn small green" data-rs="resolved" data-rid="${esc(r.id)}">Resolve</button><button class="btn small" data-rs="dismissed" data-rid="${esc(r.id)}">Dismiss</button></div>`:'')+`</div>`};
+function adminHtml(ad){
+ if(ad.error)return panel('Admin Panel',`<p class="err">${esc(ad.error)}</p>`);
+ const own=user.owner;
+ return panel('Admin Panel',`<h3 class="srvh">Ban a player</h3><form class="adminform" id="bf"><input type="text" id="bn" maxlength="20" placeholder="Username" aria-label="Username to ban" required><select id="bd" aria-label="Ban length">${DUR}</select><input type="text" id="br" maxlength="200" placeholder="Reason" aria-label="Ban reason"><button class="btn">Ban</button></form><p class="err" id="be"></p>
+ <h3 class="srvh">Active bans (${ad.bans.length})</h3>${ad.bans.length?ad.bans.map(b=>banRow(b,'data-unban')).join(''):none('No one is banned right now.')}`+
+ (own?`<h3 class="srvh">Moderators</h3><p class="note">Moderators get this same admin panel and report log, and admin commands in every game. Only you can add or remove them, post news, or ban a moderator.</p>${ad.mods.length?ad.mods.map(n=>`<div class="row"><span class="grow"><b>${esc(n)}</b></span><button class="btn small" data-rmmod="${esc(n)}">Remove</button></div>`).join(''):none('No moderators yet.')}<form class="adminform" id="modf"><input type="text" id="modn" maxlength="20" placeholder="Username to make a moderator" aria-label="Username to make a moderator" required><button class="btn green">Add moderator</button></form><p class="err" id="moderr"></p>`:'')+
+ `<details class="modlog"><summary>Recent staff actions</summary>${ad.log.length?ad.log.map(l=>`<div class="row"><small class="grow"><b>${esc(l.by)}</b> ${esc(l.action)}${l.target?' <b>'+esc(l.target)+'</b>':''}${l.detail?' &ndash; '+esc(l.detail):''}</small><small>${ago(l.at)}</small></div>`).join(''):none('Nothing yet.')}</details>`)+
+ panel('Report Log',(ad.open.length?`<div class="replog">${ad.open.map(r=>repRow(r,true)).join('')}</div>`:none('No open reports. Nice and quiet.'))+(ad.closed.length?`<details class="modlog"><summary>Recently closed (${ad.closed.length})</summary>${ad.closed.map(r=>repRow(r,false)).join('')}</details>`:''),`<span>${ad.open.length} open</span>`)}
+function manageHtml(g,bans){
+ return panel('Manage players',`<p class="note">You are an admin of this game. In a live server, type <b>/help</b> in the chat to see your admin commands (kick, ban, mute, announce and more).</p><form class="adminform" id="gbf"><input type="text" id="gbn" maxlength="20" placeholder="Username" aria-label="Username to ban from this game" required><select id="gbd" aria-label="Ban length">${DUR}</select><input type="text" id="gbr" maxlength="200" placeholder="Reason" aria-label="Ban reason"><button class="btn">Ban from this game</button></form><p class="err" id="gbe"></p>`+(bans.length?bans.map(b=>banRow(b,'data-gunban')).join(''):none('No one is banned from this game.')))}
+function reportDialog(title,send){
+ if(!user){toast('Log in to send a report.');return go('login')}
+ const m=document.createElement('div');m.className='ws-modal';
+ m.innerHTML=`<div class="ws-dlg" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h3>${esc(title)}</h3><div class="ws-row"><label for="rr">Reason</label><select id="rr">${REASONS.map(r=>`<option>${esc(r)}</option>`).join('')}</select></div><div class="ws-row"><label for="rd">Details (optional)</label><textarea id="rd" rows="3" maxlength="300"></textarea></div><p class="err" id="rerr"></p><div class="ws-acts"><button class="btn green" id="rsend">Send report</button><button class="btn" id="rcancel" type="button">Cancel</button></div></div>`;
+ document.body.appendChild(m);const close=()=>{m.remove();document.removeEventListener('keydown',esc2)},esc2=e=>{if(e.key==='Escape')close()};
+ document.addEventListener('keydown',esc2);m.addEventListener('click',e=>{if(e.target===m)close()});
+ m.querySelector('#rcancel').onclick=close;m.querySelector('#rr').focus();
+ m.querySelector('#rsend').onclick=async()=>{try{await send(m.querySelector('#rr').value,m.querySelector('#rd').value);close()}catch(x){m.querySelector('#rerr').textContent=x.message}};
+}
 const grid=l=>`<div class="grid">${l.map(gcard).join('')}</div>`;
 
 const R={
 async home(){
- const gs=(await api('GET','games?sort=popular')).games,f=gs[0];
- const fr=user?(await api('GET','friends')).friends:[];
- return panel('Featured Game',f?`<div class="feat">${thumb(f)}<div class="info"><h3>${esc(f.name)}</h3><p>${esc(f.desc)}</p><div class="stats"><span>${plays(f.plays)}</span></div></div><button class="play" data-game="${f.id}">PLAY</button></div>`
+ const [gr,fr,st,ad]=await Promise.all([api('GET','games?sort=popular'),user?api('GET','friends').then(r=>r.friends):[],api('GET','stats').catch(()=>({accounts:0,online:0,news:{text:''}})),user&&user.staff?api('GET','admin/overview').catch(e=>({error:e.message})):null]);
+ const gs=gr.games,f=gs[0];
+ return statBar(st)+(ad?adminHtml(ad):'')+panel('Featured Game',f?`<div class="feat">${thumb(f)}<div class="info"><h3>${esc(f.name)}</h3><p>${esc(f.desc)}</p><div class="stats"><span>${plays(f.plays)}</span></div></div><button class="play" data-game="${f.id}">PLAY</button></div>`
   :none('No games yet. The first game published will be featured here.')+`<p><a class="btn green" href="${user?'#create':'#signup'}">${user?'Create a game':'Sign up to create a game'}</a></p>`)+
  panel('Popular Games',gs.length?grid(gs.slice(0,4)):none('Popular games will show up here.'),'<a href="#discover">See more &rarr;</a>')+
  `<div class="three">`+
  panel('Friends',!user?none('Log in to see your friends.'):fr.length?fr.slice(0,3).map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}</span></div>`).join('')+`<p><a href="#friends">View all friends &rarr;</a></p>`:none('No friends added yet.')+`<p><a href="#friends">Find friends &rarr;</a></p>`)+
- panel('Account',user?`<div class="row"><div class="av"></div><div class="grow"><b>${esc(user.name)}</b><br>Level 1</div></div><p><a href="#account">My Games</a> &middot; <a href="#settings">Settings</a></p>`:`<div class="row"><div class="av"></div><div><b>Guest</b><br>Level 1</div></div><p><a class="btn small" href="#signup">Sign up</a> <a class="btn small" href="#login">Log in</a></p>`)+
- panel('GRIDBOUND News',none('No news yet.'))+`</div>`},
+ panel('Account',user?`<div class="row"><div class="av"></div><div class="grow"><b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}</div></div><p><a href="#account">My Games</a> &middot; <a href="#settings">Settings</a></p>`:`<div class="row"><div class="av"></div><div><b>Guest</b><br>Level 1</div></div><p><a class="btn small" href="#signup">Sign up</a> <a class="btn small" href="#login">Log in</a></p>`)+
+ newsPanel(st.news)+`</div>`},
 async discover(){
  const l=(await api('GET','games?q='+encodeURIComponent(q))).games;
  return panel('Discover'+(q?` &ndash; "${esc(q)}"`:''),l.length?grid(l):none(q?'No games match your search.':'No games have been published yet.'))},
 async game(id){
  let g;try{g=cur=(await api('GET','games/'+id)).game}catch(e){return panel('Not found',none(esc(e.message)))}
+ if(g.banned)return panel(esc(g.name),none('You are banned from this game '+untilTxt(g.banned)+'.'+(g.banned.reason?' Reason: '+esc(g.banned.reason):'')));
+ let gb=[];if(g.canManage)try{gb=(await api('GET','games/'+id+'/bans')).bans}catch(e){}
  let sv=[],svErr='';if(g.playable)try{sv=(await api('GET','games/'+id+'/servers')).servers}catch(e){svErr='Could not load the server list: '+e.message}
- return panel(esc(g.name),`<div class="feat">${thumb(g)}<div class="info"><p>${esc(g.desc)}</p><p>By ${esc(g.by)} &middot; ${esc(g.genre)}</p><div class="stats"><span>${plays(g.plays)}</span></div></div><button class="play" data-play="1">PLAY</button></div><div id="stage"></div>
- <p>${g.mine?'<label class="btn small">Change thumbnail<input type="file" accept="image/*" data-thumbfile hidden></label> <button class="btn small" data-del="'+g.id+'">Delete my game</button> ':''}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv,svErr)},
+ return panel(esc(g.name),`<div class="feat">${thumb(g)}<div class="info"><p>${esc(g.desc)}</p><p>By <a href="#profile/${esc(g.by)}">${esc(g.by)}</a> &middot; ${esc(g.genre)}</p><div class="stats"><span>${plays(g.plays)}</span></div></div><button class="play" data-play="1">PLAY</button></div><div id="stage"></div>
+ <p>${g.mine?'<label class="btn small">Change thumbnail<input type="file" accept="image/*" data-thumbfile hidden></label> <button class="btn small" data-del="'+g.id+'">Delete my game</button> ':(user&&user.staff?'<button class="btn small" data-del="'+g.id+'">Delete game (staff)</button> ':'')}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv,svErr)+(g.canManage?manageHtml(g,gb):'')},
 async create(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
@@ -65,8 +101,14 @@ async settings(){
 async account(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
- return panel(esc(user.name),`<div class="row"><div class="av"></div><div class="grow">Level 1</div></div>`)+
+ return panel(esc(user.name),`<div class="row"><div class="av"></div><div class="grow"><b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}<br><small>Joined ${when(user.joined)}</small></div><a class="btn small" href="#profile/${esc(user.name)}">Public profile</a></div>`)+
  panel('My Games',mine.length?grid(mine):none('No games yet.')+`<p><a href="#create">Create one</a></p>`)},
+async profile(name){
+ name=name||(user&&user.name);if(!name)return needLogin();
+ let p;try{p=(await api('GET','users/'+encodeURIComponent(name))).profile}catch(e){return panel('Not found',none(esc(e.message)))}
+ const mine=!!user&&user.name===p.name;
+ return panel(esc(p.name),`<div class="row"><div class="av"></div><div class="grow"><b>${esc(p.name)}</b>${badge(p.role)}<br>Account ID ${p.id}<br><small>Joined ${when(p.joined)}</small></div>${user&&!mine?`<button class="btn small" data-reportu="${esc(p.name)}">Report player</button>`:''}</div>`)+
+ panel(mine?'My Games':esc(p.name)+'&rsquo;s Games',p.games.length?grid(p.games):none('No games published yet.'))},
 async signup(){
  return panel('Create your account',`<form class="form" id="su"><label for="u1">Username</label><input type="text" id="u1" maxlength="20" autocomplete="username" required>
  <label for="e1">Email</label><input type="email" id="e1" autocomplete="email" required>
@@ -122,6 +164,8 @@ function join(id){
   else if(m.type==='msg'){if(net)net.msg(m.from,m.data);else toGame({type:'gb:msg',from:m.from,data:m.data})}
   else if(m.type==='chat'&&net)net.chat(m.from,m.text);
   else if(m.type==='chat'){const c=$('#rc');if(c){const p=document.createElement('p');p.innerHTML='<b>'+esc(m.from)+':</b> '+esc(m.text);c.appendChild(p);c.scrollTop=c.scrollHeight}}
+  else if(m.type==='kicked'){leave();toast(m.reason||'You were removed from the server.',8000);render()}
+  else if(m.type==='cmd'){if(net&&net.cmd)net.cmd(m.cmd)}
   else if(m.type==='error'){toast(m.error);srvMsg(m.error)}};
  s.to=setTimeout(()=>{if(ws===s&&!s.ok){srvMsg('Could not connect to the server. Please try again.');toast('Could not connect to the server.');leave()}},8000);
  s.onclose=()=>{if(ws===s){ws=null;clearTimeout(s.to);toast('Disconnected from the server.');srvMsg(s.ok?'You were disconnected from the server.':'Could not connect to the server. Please try again.')}};
@@ -129,7 +173,7 @@ function join(id){
  api('POST','games/'+cur.id+'/play').catch(()=>{});
 }
 let tok=0;
-async function render(){
+async function render(keep){
  const my=++tok,[r,a]=(location.hash.slice(1)||'home').split('/');
  clearInterval(poll);leave();if(r!=='friends')chatWith=null;
  if(window.Workshop)Workshop.unmount();document.body.classList.toggle('ws',r==='workshop');
@@ -137,7 +181,7 @@ async function render(){
  $('#navUser').textContent=user?user.name:'Log in';$('#navUser').href=user?'#account':'#login';
  let h;try{h=await (R[r]||R.home)(a)}catch(e){h=panel('Something went wrong',none(esc(e.message)+' Check your connection and refresh the page.'))}
  if(my!==tok)return;
- view.innerHTML=h;wire();window.scrollTo(0,0);
+ const y=window.scrollY;view.innerHTML=h;wire();window.scrollTo(0,keep?y:0);
  if(r==='workshop'&&window.Workshop)Workshop.mount($('#ws-host'));
  if(chatWith){loadChat();poll=setInterval(loadChat,3000)}
  if(r==='game'&&cur)poll=setInterval(refreshServers,5000);
@@ -154,10 +198,14 @@ function wire(){
  on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,code:$('#gc').value,thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
  on('#af','#fe',async()=>{await api('POST','friends',{name:$('#fn').value});render()});
  on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
+ on('#bf','#be',async()=>{await api('POST','admin/ban',{name:$('#bn').value,duration:$('#bd').value,reason:$('#br').value});toast('Player banned.');render(true)});
+ on('#modf','#moderr',async()=>{await api('POST','admin/mods',{name:$('#modn').value,add:true});toast('Moderator added.');render(true)});
+ on('#nf','#nerr',async()=>{await api('POST','admin/news',{text:$('#nt').value});toast('News updated.');tickStats()});
+ on('#gbf','#gbe',async()=>{await api('POST','games/'+cur.id+'/bans',{name:$('#gbn').value,duration:$('#gbd').value,reason:$('#gbr').value});toast('Player banned from this game.');render(true)});
  const o=$('#out');if(o)o.onclick=async()=>{await api('POST','logout');user=null;toast('Logged out');go('home')};
 }
 document.addEventListener('click',async e=>{
- const t=e.target.closest('[data-game],[data-play],[data-quick],[data-join],[data-host],[data-leave],[data-chat],[data-unf],[data-del],[data-report]');if(!t)return;
+ const t=e.target.closest('[data-game],[data-play],[data-quick],[data-join],[data-host],[data-leave],[data-chat],[data-unf],[data-del],[data-report],[data-reportu],[data-rs],[data-prefill],[data-unban],[data-rmmod],[data-gunban]');if(!t)return;
  const d=t.dataset;
  try{
   if(d.game)go('game/'+d.game);
@@ -172,8 +220,14 @@ document.addEventListener('click',async e=>{
   else if(d.leave){leave();render()}
   else if(d.chat){chatWith=d.chat;render()}
   else if(d.unf){await api('DELETE','friends/'+encodeURIComponent(d.unf));if(chatWith===d.unf)chatWith=null;render()}
-  else if(d.del){if(confirm('Delete this game for everyone? This cannot be undone.')){await api('DELETE','games/'+d.del);toast('Deleted');go('account')}}
-  else if(d.report){await api('POST','games/'+d.report+'/report');toast('Thanks. We will review this game.')}
+  else if(d.del){if(confirm('Delete this game for everyone? This cannot be undone.')){await api('DELETE','games/'+d.del);toast('Deleted');if(d.stay!==undefined)render(true);else go(cur&&cur.mine?'account':'home')}}
+  else if(d.report)reportDialog('Report this game',async(reason,details)=>{await api('POST','games/'+d.report+'/report',{reason,details});toast('Thanks. Staff will review your report.')});
+  else if(d.reportu)reportDialog('Report '+d.reportu,async(reason,details)=>{await api('POST','users/'+encodeURIComponent(d.reportu)+'/report',{reason,details});toast('Thanks. Staff will review your report.')});
+  else if(d.rs){await api('POST','admin/reports/'+d.rid,{status:d.rs});render(true)}
+  else if(d.prefill){const i=$('#bn');if(i){i.value=d.prefill;i.scrollIntoView({behavior:'smooth',block:'center'});$('#br').focus()}}
+  else if(d.unban){await api('POST','admin/unban',{name:d.unban});toast(d.unban+' was unbanned.');render(true)}
+  else if(d.rmmod){await api('POST','admin/mods',{name:d.rmmod,add:false});toast(d.rmmod+' is no longer a moderator.');render(true)}
+  else if(d.gunban){await api('DELETE','games/'+cur.id+'/bans/'+encodeURIComponent(d.gunban));toast(d.gunban+' can play again.');render(true)}
  }catch(x){toast(x.message)}
 });
 document.addEventListener('change',async e=>{
@@ -182,6 +236,15 @@ document.addEventListener('change',async e=>{
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('card'))e.target.click()});
 $('#search').addEventListener('input',e=>{q=e.target.value;if(!location.hash.startsWith('#discover'))go('discover');else render()});
-window.addEventListener('hashchange',render);
-api('GET','me').then(r=>{user=r.user}).catch(()=>{}).then(render);
+window.addEventListener('hashchange',()=>render());
+async function tickStats(){ // keeps the counters and news live; also tells the server we are still online
+ if(document.hidden)return;
+ try{const s=await api('GET','stats'),a=$('#cntReg'),o=$('#cntOn'),n=$('#newsBody');
+  if(a)a.textContent=num(s.accounts);if(o)o.textContent=num(s.online);
+  if(n&&n.textContent!==(s.news.text||'No news yet.')){n.textContent=s.news.text||'No news yet.';n.classList.toggle('empty',!s.news.text)}
+  if(user&&!s.signedIn){user=null;toast('You were logged out. If you were banned, log in to see why.',6000);render()}
+ }catch(e){}
+}
+setInterval(tickStats,8000);
+api('GET','me').then(r=>{user=r.user;if(r.banned)toast('This account is banned '+untilTxt(r.banned)+(r.banned.reason?'. Reason: '+r.banned.reason:''),9000)}).catch(()=>{}).then(()=>render());
 })();

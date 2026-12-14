@@ -778,7 +778,8 @@ function play(host,world,opt){
   ov.classList.add('out');H.timers.push(setTimeout(()=>ov.remove(),450));
   begin();
  })();
- return {stop:()=>stopPlay(true),join:onJoin,leave:onLeave,msg:onMsg,chat:onChat};
+ const onCmd=c=>{if(c==='respawn'&&started)respawn()}; // sent by the server when an admin types /respawn
+ return {stop:()=>stopPlay(true),join:onJoin,leave:onLeave,msg:onMsg,chat:onChat,cmd:onCmd};
 }
 function testPlay(){
  if(S.playing)return;
