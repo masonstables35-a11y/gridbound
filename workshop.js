@@ -542,10 +542,38 @@ function stopPlay(silent){
  H.host.innerHTML='';
  if(!silent&&H.opt.onStop)H.opt.onStop();
 }
+// Head: a cylinder with rounded top and bottom edges (like a Roblox head). Built by spinning a profile around the vertical axis.
+function roundedHead(T,r,h,b){
+ const p=[new T.Vector2(0,-h/2)],n=6;
+ for(let i=0;i<=n;i++){const a=-Math.PI/2+i/n*Math.PI/2;p.push(new T.Vector2(r-b+Math.cos(a)*b,-h/2+b+Math.sin(a)*b))}
+ for(let i=0;i<=n;i++){const a=i/n*Math.PI/2;p.push(new T.Vector2(r-b+Math.cos(a)*b,h/2-b+Math.sin(a)*b))}
+ p.push(new T.Vector2(0,h/2));
+ return new T.LatheGeometry(p,32);
+}
+// Face: face.png (next to logo.png) is wrapped onto the front of the head. The picture is loaded once; if the file is missing the head is simply left plain.
+const FACE={img:null,failed:false,loading:false,wait:[]};
+function addFace(T,head,r,band){
+ const put=im=>{
+  const tex=new T.Texture(im);tex.needsUpdate=true;
+  const th=Math.min(2.2,band*((im.width/im.height)||1)/r); // as wide as the picture's shape needs, so it is not stretched
+  const m=new T.Mesh(new T.CylinderGeometry(r+.006,r+.006,band,32,1,true,-th/2,th),new T.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  head.add(m);
+ };
+ if(FACE.img)return put(FACE.img);
+ if(FACE.failed)return;
+ FACE.wait.push(put);
+ if(FACE.loading)return;FACE.loading=true;
+ const im=new Image();
+ im.onload=()=>{FACE.img=im;FACE.wait.splice(0).forEach(f=>{try{f(im)}catch(e){}})};
+ im.onerror=()=>{FACE.failed=true;FACE.wait.length=0};
+ im.src='face.png';
+}
 function makeAvatar(T,body,limb){
  const av=new T.Group(),bx=(wd,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(wd,h,d),new T.MeshStandardMaterial({color:c,roughness:.6}));m.position.set(x,y,0);m.castShadow=true;av.add(m)};
  bx(1.8,2,1,body,0,2.7);bx(.8,1.7,.9,0x27408b,-.5,.85);bx(.8,1.7,.9,0x27408b,.5,.85);bx(.6,1.9,.8,limb,-1.25,2.7);bx(.6,1.9,.8,limb,1.25,2.7);
- const head=new T.Mesh(new T.SphereGeometry(.65,20,14),new T.MeshStandardMaterial({color:limb,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
+ const HR=.68,HH=1.15,HB=.16; // head: radius, height, rounded-edge size
+ const head=new T.Mesh(roundedHead(T,HR,HH,HB),new T.MeshStandardMaterial({color:limb,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
+ addFace(T,head,HR,HH-HB*2);
  return av;
 }
 function makeBubble(T,text){
