@@ -640,7 +640,7 @@ function play(host,world,opt){
  }
  const H=PL={raf:0,ls:[],opt,host,r,ro:null,timers:[],dead:false};
  const lis=(t,e,f,o)=>{t.addEventListener(e,f,o);H.ls.push([t,e,f,o])};
- lis(window,'keydown',e=>{const t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
+ lis(window,'keydown',e=>{if(wOpen){wheelKey(e);return}const t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
   if(e.code==='Escape'){e.preventDefault();toggleMenu();return}
   if(e.code==='Enter'&&net&&!menuOpen){e.preventDefault();openChat();return}
   if(menuOpen)return;
@@ -674,14 +674,36 @@ function play(host,world,opt){
  if(net){
   hint.textContent+=' Chat: Enter.';
   cl=el('div','wsc');cl.setAttribute('aria-live','polite');host.appendChild(cl);
-  ci=el('input','wsc-in');ci.type='text';ci.maxLength=200;ci.hidden=true;ci.placeholder='Type a message and press Enter';ci.setAttribute('aria-label','Chat message');host.appendChild(ci);
-  ci.onkeydown=e=>{
-   e.stopPropagation();
-   if(e.key==='Enter'){const t=ci.value.trim();if(t&&net.chat)net.chat(t);ci.value='';closeChat()}
-   else if(e.key==='Escape'){ci.value='';closeChat()}
-  };
+  if(!net.kid){ // players under 13 get the chat wheel instead of a typing box
+   ci=el('input','wsc-in');ci.type='text';ci.maxLength=200;ci.hidden=true;ci.placeholder='Type a message and press Enter';ci.setAttribute('aria-label','Chat message');host.appendChild(ci);
+   ci.onkeydown=e=>{
+    e.stopPropagation();
+    if(e.key==='Enter'){const t=ci.value.trim();if(t&&net.chat)net.chat(t);ci.value='';closeChat()}
+    else if(e.key==='Escape'){ci.value='';closeChat()}
+   };
+  }
  }
- function openChat(){if(!ci||menuOpen)return;for(const k in keys)delete keys[k];ci.hidden=false;cl.classList.add('open');ci.focus()}
+ // chat wheel (under-13s): scroll or use Up/Down, Enter sends one of the server's fixed phrases
+ let wq=null,wi=0,wOpen=false;
+ if(net&&net.kid&&net.quick&&net.quick.length){
+  const n=net.quick.length,wrap=i=>((i%n)+n)%n;
+  wq=el('div','wsq');wq.hidden=true;wq.setAttribute('role','listbox');wq.setAttribute('aria-label','Chat wheel');host.appendChild(wq);
+  const draw=()=>{wq.replaceChildren(el('p','wsq-t','Chat wheel: scroll, then press Enter'));
+   for(let d=-2;d<=2;d++){const i=wrap(wi+d),b=el('button','wsq-i'+(d===0?' sel':''),net.quick[i]);b.type='button';b.style.opacity=String(1-Math.abs(d)*.25);
+    b.onclick=()=>{if(d===0)pick();else{wi=i;draw()}};wq.appendChild(b)}};
+  const pick=()=>{if(net.sendQuick)net.sendQuick(wi);closeWheel()};
+  wq.addEventListener('wheel',e=>{e.preventDefault();wi=wrap(wi+(e.deltaY>0?1:-1));draw()},{passive:false});
+  H.wheel={open:()=>{if(menuOpen)return;for(const k in keys)delete keys[k];wOpen=true;wq.hidden=false;draw()},close:()=>{wOpen=false;wq.hidden=true;cv.focus({preventScroll:true})},key:e=>{
+   if(e.code==='Enter'){e.preventDefault();if(!e.repeat)pick()} // holding Enter must not spam a phrase
+   else if(e.code==='Escape'){e.preventDefault();closeWheel()}
+   else if(e.code==='ArrowDown'||e.code==='KeyS'){e.preventDefault();wi=wrap(wi+1);draw()}
+   else if(e.code==='ArrowUp'||e.code==='KeyW'){e.preventDefault();wi=wrap(wi-1);draw()}}};
+  const cb=el('button','ws-btn','Chat');cb.type='button';cb.title='Open the chat wheel (Enter)';cb.onclick=()=>openWheel();hud.insertBefore(cb,lb);
+ }
+ function openWheel(){if(H.wheel)H.wheel.open()}
+ function closeWheel(){if(H.wheel)H.wheel.close()}
+ function wheelKey(e){if(H.wheel)H.wheel.key(e)}
+ function openChat(){if(menuOpen)return;if(net&&net.kid){openWheel();return}if(!ci)return;for(const k in keys)delete keys[k];ci.hidden=false;cl.classList.add('open');ci.focus()}
  function closeChat(){if(!ci)return;ci.hidden=true;cl.classList.remove('open');cv.focus({preventScroll:true})}
  const bubs=new Map(); // speech bubbles above heads: group -> {s,exp}
  function clearBubble(g){const b=bubs.get(g);if(!b)return;g.remove(b.s);b.s.material.map.dispose();b.s.material.dispose();bubs.delete(g)}
@@ -702,7 +724,7 @@ function play(host,world,opt){
  card.appendChild(el('p','wsm-ver','Workshop build '+BUILD));
  menu.appendChild(card);host.appendChild(menu);
  function toggleMenu(v){
-  menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;if(menuOpen)closeChat();
+  menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;if(menuOpen){closeChat();closeWheel()}
   if(menuOpen&&net)plist.textContent='On this server ('+names.length+'): '+names.join(', ');
   if(menuOpen){for(const k in keys)delete keys[k];card.querySelector('button').focus()}else cv.focus({preventScroll:true});
  }

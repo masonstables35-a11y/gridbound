@@ -67,3 +67,13 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .rep{align-items:flex-start;flex-wrap:wrap}
 .rep .acts{display:flex;gap:6px;flex-wrap:wrap}
 .modlog{margin-top:10px}.modlog summary{cursor:pointer;font-weight:bold;color:var(--ink)}
+
+/* footer + terms */
+.foot{text-align:center;margin-top:14px;font-size:13px}
+.foot a{color:var(--navy);font-weight:bold}
+.tos h3{margin:16px 0 4px;color:var(--ink);font-size:17px}
+.tos p,.tos ul{margin:4px 0}
+.agree{display:flex;gap:8px;align-items:flex-start;font-weight:normal;margin-top:12px}
+.agree input{margin-top:3px}
+
+.agree[hidden]{display:none}

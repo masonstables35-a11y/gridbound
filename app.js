@@ -92,8 +92,8 @@ async shop(){return panel('Shop',none('The shop is empty. Items will appear here
 async friends(){
  if(!user)return needLogin();
  const fr=(await api('GET','friends')).friends;
- return panel('Friends',`<form class="chatform" id="af"><input type="text" id="fn" placeholder="Add a friend by username" aria-label="Friend username"><button class="btn small">Add</button></form><p class="err" id="fe"></p>`+
-  (fr.length?fr.map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}${x.mutual?'':' <small>(waiting for them to add you)</small>'}</span>${x.mutual?`<button class="btn small" data-chat="${esc(x.name)}">Chat</button>`:''}<button class="btn small" data-unf="${esc(x.name)}">Remove</button></div>`).join(''):none('You have not added any friends yet.')))+
+ return panel('Friends',`<form class="chatform" id="af"><input type="text" id="fn" placeholder="Add a friend by username" aria-label="Friend username"><button class="btn small">Add</button></form><p class="err" id="fe"></p>${user.kid?'<p class="note">Direct messages are switched off for players under 13. You can chat in games with the chat wheel.</p>':''}`+
+  (fr.length?fr.map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}${x.mutual?'':' <small>(waiting for them to add you)</small>'}</span>${x.mutual&&!x.kid&&!user.kid?`<button class="btn small" data-chat="${esc(x.name)}">Chat</button>`:''}<button class="btn small" data-unf="${esc(x.name)}">Remove</button></div>`).join(''):none('You have not added any friends yet.')))+
   (chatWith?panel('Chat with '+esc(chatWith),`<div class="chat" id="cl"></div><form class="chatform" id="mf"><input type="text" id="mt" maxlength="200" aria-label="Message" autocomplete="off"><button class="btn small">Send</button></form>`):'')},
 async settings(){
  if(!user)return needLogin();
@@ -109,11 +109,26 @@ async profile(name){
  const mine=!!user&&user.name===p.name;
  return panel(esc(p.name),`<div class="row"><div class="av"></div><div class="grow"><b>${esc(p.name)}</b>${badge(p.role)}<br>Account ID ${p.id}<br><small>Joined ${when(p.joined)}</small></div>${user&&!mine?`<button class="btn small" data-reportu="${esc(p.name)}">Report player</button>`:''}</div>`)+
  panel(mine?'My Games':esc(p.name)+'&rsquo;s Games',p.games.length?grid(p.games):none('No games published yet.'))},
+async terms(){
+ return panel('Terms of Service',`<div class="tos"><p><small>Last updated December 14, 2026</small></p>
+ <p>Welcome to GRIDBOUND. By creating an account or using the site, you agree to these terms. If you do not agree, please do not use GRIDBOUND.</p>
+ <h3>1. Who can use GRIDBOUND</h3><p>You must be at least 3 years old. Players under 13 need a parent or guardian&rsquo;s permission, and a parent or guardian is responsible for supervising them. You are responsible for your account and for everything done with it, so keep your password private. One person may not run accounts to get around a ban.</p>
+ <h3>2. Your account</h3><p>Give accurate sign-up details. Usernames that impersonate GRIDBOUND, its staff or other people are not allowed, and we may change or remove them.</p>
+ <h3>3. Your games and content</h3><p>You keep ownership of the games, thumbnails, chat messages and other content you post. By publishing it, you give GRIDBOUND permission to host, display and run it so other players can find and play it. Only publish things you have the right to share. You are responsible for what you publish, including game code.</p>
+ <h3>4. Rules of conduct</h3><p>Do not use GRIDBOUND to:</p><ul><li>harass, threaten, bully or discriminate against anyone;</li><li>post sexual, violent, hateful or otherwise inappropriate content, or content that exploits or endangers minors;</li><li>cheat, exploit bugs, or interfere with the site, its servers or other players&rsquo; games;</li><li>scam, spam, advertise, or impersonate others;</li><li>post malicious code, or try to access accounts, data or admin tools that are not yours;</li><li>share other people&rsquo;s private information.</li></ul>
+ <h3>5. Reports and moderation</h3><p>Anyone logged in can report a game or a player. GRIDBOUND staff review reports and may remove games, issue warnings, or ban accounts for a set time or permanently, with or without notice. Game creators may also remove players from their own games. Moderation decisions are made at our discretion.</p>
+ <h3>6. Multiplayer and chat</h3><p>Chat and game messages on live servers are visible to other players there. Players under 13 can only chat using the chat wheel, which sends fixed phrases. They do not see messages that other players type, and they cannot send direct messages. Server admins may mute, kick or ban players.</p>
+ <h3>7. Your information</h3><p>We store the details you give us, such as your username, email address, birth year and the content you create, in order to run the site. Your email address and birth year are not shown on your public profile. Your username, Account ID, join date and published games are public.</p>
+ <h3>8. The service is provided as is</h3><p>GRIDBOUND is a work in progress. It is provided &ldquo;as is&rdquo;, without promises that it will always be available, error-free, or that data will never be lost. To the extent the law allows, GRIDBOUND and its owner are not liable for losses from using the site.</p>
+ <h3>9. Ending your access</h3><p>You can stop using GRIDBOUND at any time. We may suspend or end access for anyone who breaks these terms or puts the site or its players at risk.</p>
+ <h3>10. Changes</h3><p>We may update these terms. If you keep using GRIDBOUND after a change, you accept the updated terms.</p></div>`)},
 async signup(){
  return panel('Create your account',`<form class="form" id="su"><label for="u1">Username</label><input type="text" id="u1" maxlength="20" autocomplete="username" required>
  <label for="e1">Email</label><input type="email" id="e1" autocomplete="email" required>
  <label for="p1">Password (8+ characters)</label><input type="password" id="p1" autocomplete="new-password" required>
  <label for="b1">Birth year</label><input type="text" id="b1" inputmode="numeric" maxlength="4" required>
+ <label class="agree"><input type="checkbox" id="ag" required> <span>I agree to the <a href="#terms" target="_blank" rel="noopener">Terms of Service</a></span></label>
+ <label class="agree" id="pw" hidden><input type="checkbox" id="pc"> <span>My parent or guardian says it is OK for me to have an account. (Players under 13 chat with the chat wheel.)</span></label>
  <p class="err" id="ee"></p><button class="btn green">Sign up</button> <a href="#login">I already have an account</a></form>`)},
 async login(){
  return panel('Log in',`<form class="form" id="li"><label for="lu">Username</label><input type="text" id="lu" autocomplete="username" required>
@@ -129,11 +144,12 @@ window.addEventListener('message',e=>{
  const f=frameEl();if(!f||e.source!==f.contentWindow)return;const d=e.data||{};
  if(d.type==='gb:ready')toGame({type:'gb:init',you:state.you,players:state.players});
  else if(d.type==='gb:send'&&ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d.data}))});
+const chatIn=()=>state.quick?'<select id="rt" aria-label="Chat wheel">'+state.quick.map((q,i)=>'<option value="'+i+'">'+esc(q)+'</option>').join('')+'</select>':'<input type="text" id="rt" maxlength="200" aria-label="Server chat" autocomplete="off">';
 function mount(room){
  const st=$('#stage');
- st.innerHTML='<iframe class="player" sandbox="allow-scripts" title="Game"></iframe>'+(room?'<div class="chat" id="rc"></div><form class="chatform" id="rf"><input type="text" id="rt" maxlength="200" aria-label="Server chat" autocomplete="off"><button class="btn small">Send</button><button class="btn small" type="button" data-leave="1">Leave server</button></form>':'');
+ st.innerHTML='<iframe class="player" sandbox="allow-scripts" title="Game"></iframe>'+(room?'<div class="chat" id="rc"></div><form class="chatform" id="rf">'+chatIn()+'<button class="btn small">Send</button><button class="btn small" type="button" data-leave="1">Leave server</button></form>':'');
  st.firstChild.srcdoc=cur.code;
- const f=$('#rf');if(f)f.onsubmit=ev=>{ev.preventDefault();const i=$('#rt');if(i.value.trim()&&ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:i.value}));i.value=''};
+ const f=$('#rf');if(f)f.onsubmit=ev=>{ev.preventDefault();const i=$('#rt');if(!ws||ws.readyState!==1)return;if(state.quick){ws.send(JSON.stringify({type:'quick',id:+i.value}));return}if(i.value.trim())ws.send(JSON.stringify({type:'chat',text:i.value}));i.value=''};
  st.scrollIntoView({behavior:'smooth'});
 }
 function solo(){
@@ -145,7 +161,7 @@ function solo(){
 function mountWorld(m){
  $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
  const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
- net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,net:{players:m.players,send,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
+ net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,net:{players:m.players,send,kid:!!m.quick,quick:m.quick,sendQuick:i=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'quick',id:i}))},chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
 }
 const srvMsg=t=>{const e=$('#srvmsg');if(e)e.textContent=t||''};
 async function refreshServers(){
@@ -158,7 +174,7 @@ function join(id){
  leave();srvMsg('');
  const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+id);
  s.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
+  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,quick:m.quick};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
   else if(m.type==='join'){state.players.push(m.player);if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
   else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player);else toGame({type:'gb:leave',player:m.player})}
   else if(m.type==='msg'){if(net)net.msg(m.from,m.data);else toGame({type:'gb:msg',from:m.from,data:m.data})}
@@ -193,11 +209,12 @@ async function loadChat(){
   c.innerHTML=l.length?l.map(m=>`<p class="${m.from===user.name?'me':''}"><b>${esc(m.from)}:</b> ${esc(m.text)}</p>`).join(''):none('No messages yet.');c.scrollTop=c.scrollHeight}catch(e){c.innerHTML=none(esc(e.message))}}
 function wire(){
  const on=(id,errId,fn)=>{const e=$(id);if(e)e.addEventListener('submit',async ev=>{ev.preventDefault();const er=$(errId);if(er)er.textContent='';try{await fn()}catch(x){if(er)er.textContent=x.message;else toast(x.message)}})};
- on('#su','#ee',async()=>{user=(await api('POST','signup',{name:$('#u1').value,email:$('#e1').value,password:$('#p1').value,born:$('#b1').value})).user;toast('Account created. Welcome, '+user.name+'!');go('home')});
+ on('#su','#ee',async()=>{user=(await api('POST','signup',{name:$('#u1').value,email:$('#e1').value,password:$('#p1').value,born:$('#b1').value,agree:$('#ag').checked,parent:$('#pc').checked})).user;toast('Account created. Welcome, '+user.name+'!');go('home')});
  on('#li','#le',async()=>{user=(await api('POST','login',{name:$('#lu').value,password:$('#lp').value})).user;toast('Logged in');go('home')});
  on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,code:$('#gc').value,thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
  on('#af','#fe',async()=>{await api('POST','friends',{name:$('#fn').value});render()});
  on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
+ const b1=$('#b1');if(b1)b1.addEventListener('input',()=>{const y=+b1.value,kid=b1.value.length===4&&y>1900&&new Date().getFullYear()-y<13;$('#pw').hidden=!kid;$('#pc').required=kid});
  on('#bf','#be',async()=>{await api('POST','admin/ban',{name:$('#bn').value,duration:$('#bd').value,reason:$('#br').value});toast('Player banned.');render(true)});
  on('#modf','#moderr',async()=>{await api('POST','admin/mods',{name:$('#modn').value,add:true});toast('Moderator added.');render(true)});
  on('#nf','#nerr',async()=>{await api('POST','admin/news',{text:$('#nt').value});toast('News updated.');tickStats()});
