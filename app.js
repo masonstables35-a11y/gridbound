@@ -25,6 +25,7 @@ const ago=t=>{const s=Math.max(1,Math.round((Date.now()-t)/1000));return s<60?s+
 const untilTxt=b=>b.until?'until '+new Date(b.until).toLocaleString():'permanently';
 const roleOf=u=>u.owner?'Owner':u.staff?'Moderator':'';
 const badge=r=>r?` <span class="badge">${esc(r)}</span>`:'';
+const founderBadge=f=>f?' <span class="badge founder" title="Joined before the 2027 release">Founder</span>':'';
 const cap=x=>x?x[0].toUpperCase()+x.slice(1):'';
 const TIERCOL={bronze:['#cd7f32','#6b3d12'],silver:['#dfe5ee','#5f6b7c'],gold:['#ffd23f','#9a6a00']};
 const keySym=(t,big)=>TIERCOL[t]?`<svg class="ksym${big?' big':''}" viewBox="0 0 20 20" role="img" aria-label="${cap(t)} Keystone Society member"><title>${cap(t)} Keystone Society</title><path d="M3 2.5h14L14 17.5H6z" fill="${TIERCOL[t][0]}" stroke="${TIERCOL[t][1]}" stroke-width="1.5" stroke-linejoin="round"/>${t==='gold'?'<path d="M10 4.6l1.2 2.5 2.7.4-2 1.9.5 2.7L10 10.8 7.6 12.1l.5-2.7-2-1.9 2.7-.4z" fill="#fff6c8" stroke="#9a6a00" stroke-width=".7" stroke-linejoin="round"/>':`<circle cx="10" cy="8" r="1.7" fill="${TIERCOL[t][1]}"/><path d="M9.2 9h1.6l.5 4H8.7z" fill="${TIERCOL[t][1]}"/>`}</svg>`:'';
@@ -67,7 +68,7 @@ async home(){
  panel('Popular Games',gs.length?grid(gs.slice(0,4)):none('Popular games will show up here.'),'<a href="#discover">See more &rarr;</a>')+
  `<div class="three">`+
  panel('Friends',!user?none('Log in to see your friends.'):fr.length?fr.slice(0,3).map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}</span></div>`).join('')+`<p><a href="#friends">View all friends &rarr;</a></p>`:none('No friends added yet.')+`<p><a href="#friends">Find friends &rarr;</a></p>`)+
- panel('Account',user?`<div class="row"><div class="av"></div><div class="grow">${keySym(user.tier)}<b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}<br>Keyz: <b>${num(user.keyz)}</b></div></div><p><a href="#account">My Games</a> &middot; <a href="#settings">Settings</a></p>`:`<div class="row"><div class="av"></div><div><b>Guest</b><br>Level 1</div></div><p><a class="btn small" href="#signup">Sign up</a> <a class="btn small" href="#login">Log in</a></p>`)+
+ panel('Account',user?`<div class="row"><div class="av"></div><div class="grow">${keySym(user.tier)}<b>${esc(user.name)}</b>${badge(roleOf(user))}${founderBadge(user.founder)}<br>Account ID ${user.id}<br>Keyz: <b>${num(user.keyz)}</b></div></div><p><a href="#account">My Games</a> &middot; <a href="#settings">Settings</a></p>`:`<div class="row"><div class="av"></div><div><b>Guest</b><br>Level 1</div></div><p><a class="btn small" href="#signup">Sign up</a> <a class="btn small" href="#login">Log in</a></p>`)+
  newsPanel(st.news)+`</div>`},
 async discover(){
  const l=(await api('GET','games?q='+encodeURIComponent(q))).games;
@@ -119,13 +120,13 @@ async settings(){
 async account(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
- return panel(esc(user.name),`<div class="row"><div class="av"></div><div class="grow">${keySym(user.tier)}<b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}<br>Keyz: <b>${num(user.keyz)}</b> &middot; <a href="#shop">Keystone Society</a><br><small>Joined ${when(user.joined)}</small></div><a class="btn small" href="#profile/${esc(user.name)}">Public profile</a></div>`)+
+ return panel(esc(user.name),`<div class="row"><div class="av"></div><div class="grow">${keySym(user.tier)}<b>${esc(user.name)}</b>${badge(roleOf(user))}${founderBadge(user.founder)}<br>Account ID ${user.id}<br>Keyz: <b>${num(user.keyz)}</b> &middot; <a href="#shop">Keystone Society</a><br><small>Joined ${when(user.joined)}</small></div><a class="btn small" href="#profile/${esc(user.name)}">Public profile</a></div>`)+
  panel('My Games',mine.length?grid(mine):none('No games yet.')+`<p><a href="#create">Create one</a></p>`)},
 async profile(name){
  name=name||(user&&user.name);if(!name)return needLogin();
  let p;try{p=(await api('GET','users/'+encodeURIComponent(name))).profile}catch(e){return panel('Not found',none(esc(e.message)))}
  const mine=!!user&&user.name===p.name;
- return panel(esc(p.name),`<div class="row"><div class="av"></div><div class="grow">${keySym(p.tier)}<b>${esc(p.name)}</b>${badge(p.role)}<br>Account ID ${p.id}<br><small>Joined ${when(p.joined)}</small></div>${user&&!mine?`<button class="btn small" data-reportu="${esc(p.name)}">Report player</button>`:''}</div>`)+
+ return panel(esc(p.name),`<div class="row"><div class="av"></div><div class="grow">${keySym(p.tier)}<b>${esc(p.name)}</b>${badge(p.role)}${founderBadge(p.founder)}<br>Account ID ${p.id}<br><small>Joined ${when(p.joined)}</small></div>${user&&!mine?`<button class="btn small" data-reportu="${esc(p.name)}">Report player</button>`:''}</div>`)+
  panel(mine?'My Games':esc(p.name)+'&rsquo;s Games',p.games.length?grid(p.games):none('No games published yet.'))},
 async terms(){
  return panel('Terms of Service',`<div class="tos"><p><small>Last updated December 15, 2026</small></p>
@@ -175,14 +176,14 @@ function mount(room){
 }
 function solo(){
  if(!cur.playable)return $('#stage').innerHTML=none('This game has no playable content yet.');
- if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,tier:user?user.tier:''});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
+ if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,tier:user?user.tier:'',founder:!!(user&&user.founder)});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
  leave();state={you:user?user.name:'Guest',players:[user?user.name:'Guest']};mount(false);
  api('POST','games/'+cur.id+'/play').catch(()=>{});
 }
 function mountWorld(m){
  $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
  const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
- net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,tier:user?user.tier:'',net:{players:m.players,tiers:state.tiers,send,kid:!!m.kid,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
+ net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,tier:user?user.tier:'',founder:!!(user&&user.founder),net:{players:m.players,tiers:state.tiers,founders:state.founders,send,kid:!!m.kid,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
 }
 const srvMsg=t=>{const e=$('#srvmsg');if(e)e.textContent=t||''};
 async function refreshServers(){
@@ -195,8 +196,8 @@ function join(id){
  leave();srvMsg('');
  const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+id);
  s.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,tiers:m.tiers||{}};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
-  else if(m.type==='join'){state.players.push(m.player);if(m.tier&&state.tiers)state.tiers[m.player]=m.tier;if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
+  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,tiers:m.tiers||{},founders:Object.fromEntries((m.founders||[]).map(n=>[n,1]))};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
+  else if(m.type==='join'){state.players.push(m.player);if(m.tier&&state.tiers)state.tiers[m.player]=m.tier;if(m.founder&&state.founders)state.founders[m.player]=1;if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
   else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player);else toGame({type:'gb:leave',player:m.player})}
   else if(m.type==='msg'){if(net)net.msg(m.from,m.data);else toGame({type:'gb:msg',from:m.from,data:m.data})}
   else if(m.type==='chat'&&net)net.chat(m.from,m.text);

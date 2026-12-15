@@ -627,14 +627,19 @@ function drawKeystone(x,cx,cy,sc,tier){ // a small keystone; the Gold one has a 
  else{x.fillStyle=k;x.beginPath();x.arc(0,-2.5,2,0,Math.PI*2);x.fill();x.fillRect(-.8,-1.5,1.6,5)}
  x.restore();
 }
-function nameTag(T,name,tier){
- const c=document.createElement('canvas');c.width=320;c.height=64;const x=c.getContext('2d');
+function nameTag(T,name,tier,founder){
+ const H=founder?96:64,oy=H-64,c=document.createElement('canvas');c.width=320;c.height=H;const x=c.getContext('2d');
+ if(founder){ // small "FOUNDER" pill above the name for accounts made before the 2027 release
+  x.beginPath();if(x.roundRect)x.roundRect(88,6,144,28,14);else x.rect(88,6,144,28);
+  x.fillStyle='#0b2f7a';x.fill();x.lineWidth=3;x.strokeStyle='#ffd23f';x.stroke();
+  x.font='bold 20px "Trebuchet MS",Verdana,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#ffd23f';x.fillText('FOUNDER',160,21);
+ }
  x.font='bold 34px "Trebuchet MS",Verdana,sans-serif';x.textAlign='left';x.textBaseline='middle';x.lineWidth=7;x.strokeStyle='rgba(10,36,88,.9)';
  const t=String(name).slice(0,20),tw=Math.min(250,x.measureText(t).width),sym=TIERC[tier]?38:0,gap=sym?6:0,left=(320-(sym+gap+tw))/2;
- if(sym)drawKeystone(x,left+sym/2,32,2,tier);
- x.strokeText(t,left+sym+gap,34,250);x.fillStyle='#fff';x.fillText(t,left+sym+gap,34,250);
+ if(sym)drawKeystone(x,left+sym/2,32+oy,2,tier);
+ x.strokeText(t,left+sym+gap,34+oy,250);x.fillStyle='#fff';x.fillText(t,left+sym+gap,34+oy,250);
  const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false}));
- s.scale.set(10,2,1);s.position.y=6.6;s.renderOrder=5;return s;
+ s.scale.set(10,2*H/64,1);s.position.y=6.6+(H-64)/64;s.renderOrder=5;return s;
 }
 function play(host,world,opt){
  stopPlay();opt=opt||{};host.innerHTML='';
@@ -656,7 +661,7 @@ function play(host,world,opt){
  const cam=new T.PerspectiveCamera(65,1,.1,1500);
  const G=geometries(T),cols=[];let spawn=null;
  const av=makeAvatar(T,0x2f7bff,0xffd23f);
- if(opt.you&&opt.you!=='Guest')av.add(nameTag(T,opt.you,opt.tier||''));
+ if(opt.you&&opt.you!=='Guest')av.add(nameTag(T,opt.you,opt.tier||'',!!opt.founder));
  av.visible=false;sc.add(av);
  const pos=new T.Vector3();let sp=[0,4,0];
  let vy=0,grounded=false,face=0;const respawn=()=>{pos.set(sp[0],sp[1],sp[2]);vy=0};
@@ -724,7 +729,7 @@ function play(host,world,opt){
   if(!d||typeof d!=='object')return;
   const x=+d.x,y=+d.y,z=+d.z,rr=+d.r;if(!(isFinite(x)&&isFinite(y)&&isFinite(z)&&isFinite(rr)))return;
   let o=remotes.get(from);
-  if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);g.add(nameTag(T,from,(net.tiers&&net.tiers[from])||''));g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
+  if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);g.add(nameTag(T,from,(net.tiers&&net.tiers[from])||'',!!(net.founders&&net.founders[from])));g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
   o.t=[clamp(x,-5000,5000),clamp(y,-1000,5000),clamp(z,-5000,5000)];o.r=rr;
  };
  const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true)};

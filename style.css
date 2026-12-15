@@ -87,3 +87,4 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .tier h3{margin:0;color:var(--ink);font-size:20px}
 .tier .price{font-weight:bold;color:var(--navy2);font-size:19px;margin:2px 0 6px}
 .tier ul{text-align:left;margin:8px 0 12px;padding-left:18px}
+.badge.founder{background:linear-gradient(#ffd23f,#e0a800);color:#4a3200}

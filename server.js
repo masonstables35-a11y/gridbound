@@ -94,7 +94,9 @@ const getBan=(map,name)=>{const k=String(name).toLowerCase(),b=map&&map[k];if(!b
 const siteBan=name=>getBan(db.bans,name);
 const meRaw=req=>{const l=db.sessions[cookie(req).gb];return l&&db.users[l]?db.users[l]:null};
 const me=req=>{const u=meRaw(req);return u&&!siteBan(u.name)?u:null}; // a banned account is treated as logged out
-const self=u=>({name:u.name,id:u.id,joined:u.created,owner:isOwner(u),staff:isStaff(u),kid:isKid(u),keyz:u.keyz||0,tier:u.keystone||''});
+const FOUNDER_BEFORE=Date.UTC(2027,0,1); // accounts made before 1 Jan 2027 (UTC) are Founders
+const isFounder=u=>!!u&&(u.created||0)<FOUNDER_BEFORE;
+const self=u=>({name:u.name,id:u.id,joined:u.created,owner:isOwner(u),staff:isStaff(u),kid:isKid(u),keyz:u.keyz||0,tier:u.keystone||'',founder:isFounder(u)});
 // ---- Keyz (free currency) and the Keystone Society (one-time hats bought with Keyz) ----
 const KEYZ_DAILY=15,KEYZ_GAMES=3,KEYZ_SECS=300; // 15 Keyz a day for playing 3 different games for 5 minutes each
 const KEYSTONE={bronze:{price:150,bonus:0},silver:{price:500,bonus:.15},gold:{price:1000,bonus:.30}}; // the Gold price is a guess: change it here
@@ -215,7 +217,7 @@ async function api(req,res,p,url){
    if(db.reports.some(r=>r.status==='open'&&r.type==='player'&&r.by===u.name&&r.target===t.name))return fail(res,400,'You already reported this player. Staff will review it.');
    addReport({type:'player',target:t.name,by:u.name,reason:b.reason,details});return send(res,200,{ok:1});
   }
-  if(!um[2]&&M==='GET')return send(res,200,{profile:{name:t.name,id:t.id,joined:t.created,role:isOwner(t)?'Owner':isMod(t)?'Moderator':'',tier:t.keystone||'',games:db.games.filter(g=>g.by===t.name).slice().reverse().slice(0,24).map(pub)}});
+  if(!um[2]&&M==='GET')return send(res,200,{profile:{name:t.name,id:t.id,joined:t.created,role:isOwner(t)?'Owner':isMod(t)?'Moderator':'',tier:t.keystone||'',founder:isFounder(t),games:db.games.filter(g=>g.by===t.name).slice().reverse().slice(0,24).map(pub)}});
  }
  if(p.startsWith('admin/')){ // everything here is checked on the server: hiding the panel in the page is not what protects it
   if(!isStaff(u))return fail(res,403,'Staff only.');
@@ -469,7 +471,7 @@ srv.on('upgrade',(req,socket)=>{
  const u=me(req);
  if(!u){socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');socket.destroy();return}
  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+crypto.createHash('sha1').update(key+GUID).digest('base64')+'\r\n\r\n');
- const c={socket,name:u.name,buf:Buffer.alloc(0),n:0,t:Date.now(),kid:isKid(u),tier:u.keystone||''};
+ const c={socket,name:u.name,buf:Buffer.alloc(0),n:0,t:Date.now(),kid:isKid(u),tier:u.keystone||'',founder:isFounder(u)};
  const room=rooms.get(url.searchParams.get('room'));
  if(!room){wsSend(c,{type:'error',error:'That server no longer exists.'});return wsClose(c)}
  const rg=db.games.find(x=>x.id===room.gameId);
@@ -477,8 +479,8 @@ srv.on('upgrade',(req,socket)=>{
  if(room.clients.size>=room.max){wsSend(c,{type:'error',error:'That server is full.'});return wsClose(c)}
  for(const o of [...room.clients])if(o.name===u.name){room.clients.delete(o);wsSend(o,{type:'error',error:'You joined from another tab.'});wsClose(o)}
  room.clients.add(c);room.empty=0;
- wsSend(c,{type:'init',you:u.name,players:[...room.clients].map(x=>x.name),kid:c.kid,tiers:Object.fromEntries([...room.clients].filter(x=>x.tier).map(x=>[x.name,x.tier]))});
- for(const o of room.clients)if(o!==c)wsSend(o,{type:'join',player:u.name,tier:c.tier});
+ wsSend(c,{type:'init',you:u.name,players:[...room.clients].map(x=>x.name),kid:c.kid,founders:[...room.clients].filter(x=>x.founder).map(x=>x.name),tiers:Object.fromEntries([...room.clients].filter(x=>x.tier).map(x=>[x.name,x.tier]))});
+ for(const o of room.clients)if(o!==c)wsSend(o,{type:'join',player:u.name,tier:c.tier,founder:c.founder});
  socket.on('data',d=>{c.buf=Buffer.concat([c.buf,d]);if(c.buf.length>10000)return wsClose(c);wsParse(c,room)});
  const gone=()=>{if(room.clients.delete(c)){for(const o of room.clients)wsSend(o,{type:'leave',player:u.name});if(!room.clients.size)room.empty=Date.now()}};
  socket.on('end',()=>socket.end());socket.on('close',gone);socket.on('error',gone);
