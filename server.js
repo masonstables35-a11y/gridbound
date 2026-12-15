@@ -173,7 +173,6 @@ async function api(req,res,p,url){
   if(ln!==OWNER&&(norm.includes('gridbound')||/^(admin|administrator|moderator|staff|support|system|server|official)$/.test(ln)))return fail(res,400,'That username is reserved. Choose another.');
   if(ln!==OWNER&&filterChat(n,true)!==n)return fail(res,400,'That username is not allowed. Choose another.');
   if(db.users[ln])return fail(res,400,'That username is taken. Choose another.');
-  if(!/^\S+@\S+\.\S+$/.test(b.email||''))return fail(res,400,'Enter a valid email address.');
   if(pw.length<8)return fail(res,400,'Password needs at least 8 characters.');
   if(!(yr>1900&&yr<=new Date().getFullYear()))return fail(res,400,'Enter a valid four-digit birth year.');
   const age=new Date().getFullYear()-yr;
@@ -181,7 +180,7 @@ async function api(req,res,p,url){
   if(age<13&&b.parent!==true)return fail(res,400,'Players under 13 need a parent or guardian to say it is OK. Ask them to tick the box.');
   const salt=crypto.randomBytes(16).toString('hex');
   // Account ID: taken and used in the same synchronous step, so two sign-ups can never get the same number.
-  db.users[ln]={id:db.nextId++,name:n,email:b.email,salt,pw:hashPw(pw,salt),born:yr,friends:[],created:Date.now()};
+  db.users[ln]={id:db.nextId++,name:n,salt,pw:hashPw(pw,salt),born:yr,friends:[],created:Date.now()};
   return startSession(req,res,n);
  }
  if(p==='login'&&M==='POST'){
