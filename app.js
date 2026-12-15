@@ -13,7 +13,7 @@ const gcard=g=>`<div class="card" tabindex="0" role="link" data-game="${g.id}">$
 const none=t=>`<p class="empty">${t}</p>`;
 const needLogin=()=>panel('Log in required',`<p>Log in or create an account to use this page.</p><a class="btn" href="#signup">Sign up</a> <a class="btn" href="#login">Log in</a>`);
 const srvHtml=l=>l.length?l.map(s=>`<div class="row"><div class="grow"><b>${esc(s.host)}'s server</b><br><small>${s.players} of ${s.max} players${s.names&&s.names.length?': '+s.names.map(esc).join(', '):''}</small></div>${s.players>=s.max?'<span>Full</span>':`<button class="btn small" data-join="${esc(s.id)}">Join</button>`}</div>`).join(''):none('No servers are running right now. Start one and other players can join you.');
-const BUILD='2026-12-13 play-with-others';
+const BUILD='2026-12-15 keyz-keystone';
 const serversPanel=(g,sv,err)=>g.playable?panel('PLAY WITH OTHERS',
  `<p>Jump into a live server and play with other people. Up to 8 players per server.</p>`+
  (user?'':`<p class="note">You need to be logged in to play with others. <a href="#login">Log in</a> or <a href="#signup">sign up</a>.</p>`)+
@@ -25,6 +25,9 @@ const ago=t=>{const s=Math.max(1,Math.round((Date.now()-t)/1000));return s<60?s+
 const untilTxt=b=>b.until?'until '+new Date(b.until).toLocaleString():'permanently';
 const roleOf=u=>u.owner?'Owner':u.staff?'Moderator':'';
 const badge=r=>r?` <span class="badge">${esc(r)}</span>`:'';
+const cap=x=>x?x[0].toUpperCase()+x.slice(1):'';
+const TIERCOL={bronze:['#cd7f32','#6b3d12'],silver:['#dfe5ee','#5f6b7c'],gold:['#ffd23f','#9a6a00']};
+const keySym=(t,big)=>TIERCOL[t]?`<svg class="ksym${big?' big':''}" viewBox="0 0 20 20" role="img" aria-label="${cap(t)} Keystone Society member"><title>${cap(t)} Keystone Society</title><path d="M3 2.5h14L14 17.5H6z" fill="${TIERCOL[t][0]}" stroke="${TIERCOL[t][1]}" stroke-width="1.5" stroke-linejoin="round"/>${t==='gold'?'<path d="M10 4.6l1.2 2.5 2.7.4-2 1.9.5 2.7L10 10.8 7.6 12.1l.5-2.7-2-1.9 2.7-.4z" fill="#fff6c8" stroke="#9a6a00" stroke-width=".7" stroke-linejoin="round"/>':`<circle cx="10" cy="8" r="1.7" fill="${TIERCOL[t][1]}"/><path d="M9.2 9h1.6l.5 4H8.7z" fill="${TIERCOL[t][1]}"/>`}</svg>`:'';
 const REASONS=['Inappropriate content','Harassment or bullying','Cheating or exploits','Scam or impersonation','Spam','Other'];
 const DUR='<option value="1h">1 hour</option><option value="1d">1 day</option><option value="7d">7 days</option><option value="30d">30 days</option><option value="perm">Permanent</option>';
 const statBar=s=>`<section class="statbar" aria-label="Site stats"><div>Total Number of Registered Accounts: <b id="cntReg">${num(s.accounts)}</b></div><div><span class="live" aria-hidden="true"></span>Players Online: <b id="cntOn">${num(s.online)}</b></div></section>`;
@@ -39,7 +42,7 @@ function adminHtml(ad){
  const own=user.owner;
  return panel('Admin Panel',`<h3 class="srvh">Ban a player</h3><form class="adminform" id="bf"><input type="text" id="bn" maxlength="20" placeholder="Username" aria-label="Username to ban" required><select id="bd" aria-label="Ban length">${DUR}</select><input type="text" id="br" maxlength="200" placeholder="Reason" aria-label="Ban reason"><button class="btn">Ban</button></form><p class="err" id="be"></p>
  <h3 class="srvh">Active bans (${ad.bans.length})</h3>${ad.bans.length?ad.bans.map(b=>banRow(b,'data-unban')).join(''):none('No one is banned right now.')}`+
- (own?`<h3 class="srvh">Moderators</h3><p class="note">Moderators get this same admin panel and report log, and admin commands in every game. Only you can add or remove them, post news, or ban a moderator.</p>${ad.mods.length?ad.mods.map(n=>`<div class="row"><span class="grow"><b>${esc(n)}</b></span><button class="btn small" data-rmmod="${esc(n)}">Remove</button></div>`).join(''):none('No moderators yet.')}<form class="adminform" id="modf"><input type="text" id="modn" maxlength="20" placeholder="Username to make a moderator" aria-label="Username to make a moderator" required><button class="btn green">Add moderator</button></form><p class="err" id="moderr"></p>`:'')+
+ (own?`<h3 class="srvh">Moderators</h3><p class="note">Moderators get this same admin panel and report log, and admin commands in every game. Only you can add or remove them, post news, or ban a moderator.</p>${ad.mods.length?ad.mods.map(n=>`<div class="row"><span class="grow"><b>${esc(n)}</b></span><button class="btn small" data-rmmod="${esc(n)}">Remove</button></div>`).join(''):none('No moderators yet.')}<form class="adminform" id="modf"><input type="text" id="modn" maxlength="20" placeholder="Username to make a moderator" aria-label="Username to make a moderator" required><button class="btn green">Add moderator</button></form><p class="err" id="moderr"></p><h3 class="srvh">Give Keyz</h3><form class="adminform" id="kf"><input type="text" id="kn" maxlength="20" placeholder="Username" aria-label="Username to give Keyz to" required><input type="text" id="ka" inputmode="numeric" maxlength="7" placeholder="Amount (negative takes away)" aria-label="Amount of Keyz" required><button class="btn green">Give Keyz</button></form><p class="err" id="kerr"></p>`:'')+
  `<details class="modlog"><summary>Recent staff actions</summary>${ad.log.length?ad.log.map(l=>`<div class="row"><small class="grow"><b>${esc(l.by)}</b> ${esc(l.action)}${l.target?' <b>'+esc(l.target)+'</b>':''}${l.detail?' &ndash; '+esc(l.detail):''}</small><small>${ago(l.at)}</small></div>`).join(''):none('Nothing yet.')}</details>`)+
  panel('Report Log',(ad.open.length?`<div class="replog">${ad.open.map(r=>repRow(r,true)).join('')}</div>`:none('No open reports. Nice and quiet.'))+(ad.closed.length?`<details class="modlog"><summary>Recently closed (${ad.closed.length})</summary>${ad.closed.map(r=>repRow(r,false)).join('')}</details>`:''),`<span>${ad.open.length} open</span>`)}
 function manageHtml(g,bans){
@@ -64,7 +67,7 @@ async home(){
  panel('Popular Games',gs.length?grid(gs.slice(0,4)):none('Popular games will show up here.'),'<a href="#discover">See more &rarr;</a>')+
  `<div class="three">`+
  panel('Friends',!user?none('Log in to see your friends.'):fr.length?fr.slice(0,3).map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}</span></div>`).join('')+`<p><a href="#friends">View all friends &rarr;</a></p>`:none('No friends added yet.')+`<p><a href="#friends">Find friends &rarr;</a></p>`)+
- panel('Account',user?`<div class="row"><div class="av"></div><div class="grow"><b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}</div></div><p><a href="#account">My Games</a> &middot; <a href="#settings">Settings</a></p>`:`<div class="row"><div class="av"></div><div><b>Guest</b><br>Level 1</div></div><p><a class="btn small" href="#signup">Sign up</a> <a class="btn small" href="#login">Log in</a></p>`)+
+ panel('Account',user?`<div class="row"><div class="av"></div><div class="grow">${keySym(user.tier)}<b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}<br>Keyz: <b>${num(user.keyz)}</b></div></div><p><a href="#account">My Games</a> &middot; <a href="#settings">Settings</a></p>`:`<div class="row"><div class="av"></div><div><b>Guest</b><br>Level 1</div></div><p><a class="btn small" href="#signup">Sign up</a> <a class="btn small" href="#login">Log in</a></p>`)+
  newsPanel(st.news)+`</div>`},
 async discover(){
  const l=(await api('GET','games?q='+encodeURIComponent(q))).games;
@@ -88,11 +91,26 @@ async create(){
  <p class="err" id="ce"></p><button class="btn green">Publish game</button></form>`)+
  panel('Your games',mine.length?grid(mine):none('You have not published a game yet.'))},
 async workshop(){return panel('Workshop','<div id="ws-host"></div>')},
-async shop(){return panel('Shop',none('The shop is empty. Items will appear here when they are added.'))},
+async shop(){
+ let k=null;try{k=await api('GET','keyz')}catch(e){}
+ if(!k||!k.shop)return panel('Shop',none('The shop could not load. Check your connection and refresh the page.'));
+ const order=['bronze','silver','gold'],own=user?user.tier:'',have=order.indexOf(own);
+ const kp=user?`<p>You have <b>${num(k.keyz)}</b> Keyz.</p><p>Earn <b>${k.daily}</b> Keyz every day by playing <b>${k.need}</b> different games made by other players for <b>${k.mins}</b> minutes each. Today: <b>${k.games} of ${k.need}</b> games done${k.paid?' &ndash; today&rsquo;s Keyz are collected!':'.'}</p><p class="note"><small>A new day starts at midnight UTC. Keep the game window open and click into it while you play.</small></p>`
+  :none('Log in to earn Keyz and join the Keystone Society.')+`<p><a class="btn small" href="#login">Log in</a> <a class="btn small" href="#signup">Sign up</a></p>`;
+ const cards=order.map((t,i)=>{
+  const T=k.shop[t],price=T.price-(have>=0?k.shop[own].price:0),sym='a '+t+' keystone symbol next to your name on your profile and in games';
+  const perks=[t==='gold'?'A gold star keystone symbol, different from the others in games':cap(t)+' keystone symbol next to your name on your profile and in games'].concat(T.bonus?[Math.round(T.bonus*100)+'% more Keyz every day']:[]);
+  let act;
+  if(!user)act='<a class="btn small" href="#login">Log in to buy</a>';
+  else if(i===have)act='<b>You own this hat</b>';
+  else if(i<have)act='<small>You own a better hat</small>';
+  else act=`<button class="btn green" data-buy="${t}" data-cost="${price}">Buy for ${num(price)} Keyz</button>`+(have>=0?`<p class="note"><small>Upgrade price: you already own the ${cap(own)} Hat.</small></p>`:'');
+  return `<div class="tier ${t}">${keySym(t,1)}<h3>${cap(t)} Hat</h3><div class="price">${num(T.price)} Keyz</div><ul>${perks.map(x=>`<li>${x}</li>`).join('')}</ul>${act}</div>`}).join('');
+ return panel('Keyz',kp)+panel('Keystone Society',`<p>Buy a hat once and keep it forever. Each hat includes everything the hat before it has.</p><div class="tiers">${cards}</div>`)},
 async friends(){
  if(!user)return needLogin();
  const fr=(await api('GET','friends')).friends;
- return panel('Friends',`<form class="chatform" id="af"><input type="text" id="fn" placeholder="Add a friend by username" aria-label="Friend username"><button class="btn small">Add</button></form><p class="err" id="fe"></p>${user.kid?'<p class="note">Direct messages are switched off for players under 13. You can chat in games with the chat wheel.</p>':''}`+
+ return panel('Friends',`<form class="chatform" id="af"><input type="text" id="fn" placeholder="Add a friend by username" aria-label="Friend username"><button class="btn small">Add</button></form><p class="err" id="fe"></p>${user.kid?'<p class="note">Direct messages are switched off for players under 13. You can chat in games, where chat is filtered.</p>':''}`+
   (fr.length?fr.map(x=>`<div class="row"><div class="av"></div><span class="grow">${esc(x.name)}${x.mutual?'':' <small>(waiting for them to add you)</small>'}</span>${x.mutual&&!x.kid&&!user.kid?`<button class="btn small" data-chat="${esc(x.name)}">Chat</button>`:''}<button class="btn small" data-unf="${esc(x.name)}">Remove</button></div>`).join(''):none('You have not added any friends yet.')))+
   (chatWith?panel('Chat with '+esc(chatWith),`<div class="chat" id="cl"></div><form class="chatform" id="mf"><input type="text" id="mt" maxlength="200" aria-label="Message" autocomplete="off"><button class="btn small">Send</button></form>`):'')},
 async settings(){
@@ -101,34 +119,35 @@ async settings(){
 async account(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
- return panel(esc(user.name),`<div class="row"><div class="av"></div><div class="grow"><b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}<br><small>Joined ${when(user.joined)}</small></div><a class="btn small" href="#profile/${esc(user.name)}">Public profile</a></div>`)+
+ return panel(esc(user.name),`<div class="row"><div class="av"></div><div class="grow">${keySym(user.tier)}<b>${esc(user.name)}</b>${badge(roleOf(user))}<br>Account ID ${user.id}<br>Keyz: <b>${num(user.keyz)}</b> &middot; <a href="#shop">Keystone Society</a><br><small>Joined ${when(user.joined)}</small></div><a class="btn small" href="#profile/${esc(user.name)}">Public profile</a></div>`)+
  panel('My Games',mine.length?grid(mine):none('No games yet.')+`<p><a href="#create">Create one</a></p>`)},
 async profile(name){
  name=name||(user&&user.name);if(!name)return needLogin();
  let p;try{p=(await api('GET','users/'+encodeURIComponent(name))).profile}catch(e){return panel('Not found',none(esc(e.message)))}
  const mine=!!user&&user.name===p.name;
- return panel(esc(p.name),`<div class="row"><div class="av"></div><div class="grow"><b>${esc(p.name)}</b>${badge(p.role)}<br>Account ID ${p.id}<br><small>Joined ${when(p.joined)}</small></div>${user&&!mine?`<button class="btn small" data-reportu="${esc(p.name)}">Report player</button>`:''}</div>`)+
+ return panel(esc(p.name),`<div class="row"><div class="av"></div><div class="grow">${keySym(p.tier)}<b>${esc(p.name)}</b>${badge(p.role)}<br>Account ID ${p.id}<br><small>Joined ${when(p.joined)}</small></div>${user&&!mine?`<button class="btn small" data-reportu="${esc(p.name)}">Report player</button>`:''}</div>`)+
  panel(mine?'My Games':esc(p.name)+'&rsquo;s Games',p.games.length?grid(p.games):none('No games published yet.'))},
 async terms(){
- return panel('Terms of Service',`<div class="tos"><p><small>Last updated December 14, 2026</small></p>
+ return panel('Terms of Service',`<div class="tos"><p><small>Last updated December 15, 2026</small></p>
  <p>Welcome to GRIDBOUND. By creating an account or using the site, you agree to these terms. If you do not agree, please do not use GRIDBOUND.</p>
  <h3>1. Who can use GRIDBOUND</h3><p>You must be at least 3 years old. Players under 13 need a parent or guardian&rsquo;s permission, and a parent or guardian is responsible for supervising them. You are responsible for your account and for everything done with it, so keep your password private. One person may not run accounts to get around a ban.</p>
  <h3>2. Your account</h3><p>Give accurate sign-up details. Usernames that impersonate GRIDBOUND, its staff or other people are not allowed, and we may change or remove them.</p>
  <h3>3. Your games and content</h3><p>You keep ownership of the games, thumbnails, chat messages and other content you post. By publishing it, you give GRIDBOUND permission to host, display and run it so other players can find and play it. Only publish things you have the right to share. You are responsible for what you publish, including game code.</p>
  <h3>4. Rules of conduct</h3><p>Do not use GRIDBOUND to:</p><ul><li>harass, threaten, bully or discriminate against anyone;</li><li>post sexual, violent, hateful or otherwise inappropriate content, or content that exploits or endangers minors;</li><li>cheat, exploit bugs, or interfere with the site, its servers or other players&rsquo; games;</li><li>scam, spam, advertise, or impersonate others;</li><li>post malicious code, or try to access accounts, data or admin tools that are not yours;</li><li>share other people&rsquo;s private information.</li></ul>
  <h3>5. Reports and moderation</h3><p>Anyone logged in can report a game or a player. GRIDBOUND staff review reports and may remove games, issue warnings, or ban accounts for a set time or permanently, with or without notice. Game creators may also remove players from their own games. Moderation decisions are made at our discretion.</p>
- <h3>6. Multiplayer and chat</h3><p>Chat and game messages on live servers are visible to other players there. Players under 13 can read what other players type, but they can only chat back using the chat wheel, which sends fixed phrases. They cannot send or receive direct messages. Server admins may mute, kick or ban players.</p>
+ <h3>6. Multiplayer and chat</h3><p>Chat and game messages on live servers are visible to other players there. Chat is filtered automatically. Players under 13 can chat in games, but everything they send or receive goes through a strict filter that hides inappropriate words, links, phone numbers, email addresses and some personal information. No filter is perfect, so please report anything that slips through. Players under 13 cannot send or receive direct messages. Server admins may mute, kick or ban players.</p>
  <h3>7. Your information</h3><p>We store the details you give us, such as your username, email address, birth year and the content you create, in order to run the site. Your email address and birth year are not shown on your public profile. Your username, Account ID, join date and published games are public.</p>
  <h3>8. The service is provided as is</h3><p>GRIDBOUND is a work in progress. It is provided &ldquo;as is&rdquo;, without promises that it will always be available, error-free, or that data will never be lost. To the extent the law allows, GRIDBOUND and its owner are not liable for losses from using the site.</p>
  <h3>9. Ending your access</h3><p>You can stop using GRIDBOUND at any time. We may suspend or end access for anyone who breaks these terms or puts the site or its players at risk.</p>
- <h3>10. Changes</h3><p>We may update these terms. If you keep using GRIDBOUND after a change, you accept the updated terms.</p></div>`)},
+ <h3>10. Keyz and the Keystone Society</h3><p>Keyz and Keystone Society hats are virtual items for use on GRIDBOUND only. They have no cash value, cannot be sold, traded or exchanged for money, and may be changed, rebalanced or reset as the site grows.</p>
+ <h3>11. Changes</h3><p>We may update these terms. If you keep using GRIDBOUND after a change, you accept the updated terms.</p></div>`)},
 async signup(){
  return panel('Create your account',`<form class="form" id="su"><label for="u1">Username</label><input type="text" id="u1" maxlength="20" autocomplete="username" required>
  <label for="e1">Email</label><input type="email" id="e1" autocomplete="email" required>
  <label for="p1">Password (8+ characters)</label><input type="password" id="p1" autocomplete="new-password" required>
  <label for="b1">Birth year</label><input type="text" id="b1" inputmode="numeric" maxlength="4" required>
  <label class="agree"><input type="checkbox" id="ag" required> <span>I agree to the <a href="#terms" target="_blank" rel="noopener">Terms of Service</a></span></label>
- <label class="agree" id="pw" hidden><input type="checkbox" id="pc"> <span>My parent or guardian says it is OK for me to have an account. (Players under 13 chat with the chat wheel.)</span></label>
+ <label class="agree" id="pw" hidden><input type="checkbox" id="pc"> <span>My parent or guardian says it is OK for me to have an account. (Chat for players under 13 is filtered.)</span></label>
  <p class="err" id="ee"></p><button class="btn green">Sign up</button> <a href="#login">I already have an account</a></form>`)},
 async login(){
  return panel('Log in',`<form class="form" id="li"><label for="lu">Username</label><input type="text" id="lu" autocomplete="username" required>
@@ -136,7 +155,7 @@ async login(){
  <button class="btn">Log in</button> <a href="#signup">Create an account</a></form>`)}
 };
 
-let ws=null,net=null,state={you:'Guest',players:[]};
+let ws=null,net=null,htmlPing=0,state={you:'Guest',players:[]};
 const frameEl=()=>document.querySelector('.player');
 const toGame=m=>{const f=frameEl();if(f&&f.contentWindow)f.contentWindow.postMessage(m,'*')};
 function leave(){net=null;if(ws){const s=ws;ws=null;try{s.close()}catch(e){}}}
@@ -149,19 +168,21 @@ function mount(room){
  const st=$('#stage');
  st.innerHTML='<iframe class="player" sandbox="allow-scripts" title="Game"></iframe>'+(room?'<div class="chat" id="rc"></div><form class="chatform" id="rf">'+chatIn()+'<button class="btn small">Send</button><button class="btn small" type="button" data-leave="1">Leave server</button></form>':'');
  st.firstChild.srcdoc=cur.code;
+ clearInterval(htmlPing);
+ htmlPing=setInterval(()=>{const f=frameEl();if(!f||!user||!cur||document.hidden||document.activeElement!==f)return;api('POST','games/'+cur.id+'/ping').then(r=>{if(r.earned)window.dispatchEvent(new CustomEvent('gb:keyz',{detail:r}))}).catch(()=>{})},30000);
  const f=$('#rf');if(f)f.onsubmit=ev=>{ev.preventDefault();const i=$('#rt');if(!ws||ws.readyState!==1)return;if(state.quick){ws.send(JSON.stringify({type:'quick',id:+i.value}));return}if(i.value.trim())ws.send(JSON.stringify({type:'chat',text:i.value}));i.value=''};
  st.scrollIntoView({behavior:'smooth'});
 }
 function solo(){
  if(!cur.playable)return $('#stage').innerHTML=none('This game has no playable content yet.');
- if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
+ if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,tier:user?user.tier:''});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
  leave();state={you:user?user.name:'Guest',players:[user?user.name:'Guest']};mount(false);
  api('POST','games/'+cur.id+'/play').catch(()=>{});
 }
 function mountWorld(m){
  $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
  const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
- net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,net:{players:m.players,send,kid:!!m.quick,quick:m.quick,sendQuick:i=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'quick',id:i}))},chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
+ net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,tier:user?user.tier:'',net:{players:m.players,tiers:state.tiers,send,kid:!!m.kid,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
 }
 const srvMsg=t=>{const e=$('#srvmsg');if(e)e.textContent=t||''};
 async function refreshServers(){
@@ -174,8 +195,8 @@ function join(id){
  leave();srvMsg('');
  const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+id);
  s.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,quick:m.quick};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
-  else if(m.type==='join'){state.players.push(m.player);if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
+  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,tiers:m.tiers||{}};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
+  else if(m.type==='join'){state.players.push(m.player);if(m.tier&&state.tiers)state.tiers[m.player]=m.tier;if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
   else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player);else toGame({type:'gb:leave',player:m.player})}
   else if(m.type==='msg'){if(net)net.msg(m.from,m.data);else toGame({type:'gb:msg',from:m.from,data:m.data})}
   else if(m.type==='chat'&&net)net.chat(m.from,m.text);
@@ -191,7 +212,7 @@ function join(id){
 let tok=0;
 async function render(keep){
  const my=++tok,[r,a]=(location.hash.slice(1)||'home').split('/');
- clearInterval(poll);leave();if(r!=='friends')chatWith=null;
+ clearInterval(poll);clearInterval(htmlPing);leave();if(r!=='friends')chatWith=null;
  if(window.Workshop)Workshop.unmount();document.body.classList.toggle('ws',r==='workshop');
  document.querySelectorAll('.nav a').forEach(x=>x.classList.toggle('on',x.getAttribute('href')==='#'+r));
  $('#navUser').textContent=user?user.name:'Log in';$('#navUser').href=user?'#account':'#login';
@@ -216,13 +237,14 @@ function wire(){
  on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
  const b1=$('#b1');if(b1)b1.addEventListener('input',()=>{const y=+b1.value,kid=b1.value.length===4&&y>1900&&new Date().getFullYear()-y<13;$('#pw').hidden=!kid;$('#pc').required=kid});
  on('#bf','#be',async()=>{await api('POST','admin/ban',{name:$('#bn').value,duration:$('#bd').value,reason:$('#br').value});toast('Player banned.');render(true)});
+ on('#kf','#kerr',async()=>{await api('POST','admin/keyz',{name:$('#kn').value,amount:$('#ka').value});toast('Keyz updated.');$('#ka').value=''});
  on('#modf','#moderr',async()=>{await api('POST','admin/mods',{name:$('#modn').value,add:true});toast('Moderator added.');render(true)});
  on('#nf','#nerr',async()=>{await api('POST','admin/news',{text:$('#nt').value});toast('News updated.');tickStats()});
  on('#gbf','#gbe',async()=>{await api('POST','games/'+cur.id+'/bans',{name:$('#gbn').value,duration:$('#gbd').value,reason:$('#gbr').value});toast('Player banned from this game.');render(true)});
  const o=$('#out');if(o)o.onclick=async()=>{await api('POST','logout');user=null;toast('Logged out');go('home')};
 }
 document.addEventListener('click',async e=>{
- const t=e.target.closest('[data-game],[data-play],[data-quick],[data-join],[data-host],[data-leave],[data-chat],[data-unf],[data-del],[data-report],[data-reportu],[data-rs],[data-prefill],[data-unban],[data-rmmod],[data-gunban]');if(!t)return;
+ const t=e.target.closest('[data-game],[data-play],[data-quick],[data-join],[data-host],[data-leave],[data-chat],[data-unf],[data-del],[data-report],[data-reportu],[data-rs],[data-prefill],[data-unban],[data-rmmod],[data-gunban],[data-buy]');if(!t)return;
  const d=t.dataset;
  try{
   if(d.game)go('game/'+d.game);
@@ -244,6 +266,7 @@ document.addEventListener('click',async e=>{
   else if(d.prefill){const i=$('#bn');if(i){i.value=d.prefill;i.scrollIntoView({behavior:'smooth',block:'center'});$('#br').focus()}}
   else if(d.unban){await api('POST','admin/unban',{name:d.unban});toast(d.unban+' was unbanned.');render(true)}
   else if(d.rmmod){await api('POST','admin/mods',{name:d.rmmod,add:false});toast(d.rmmod+' is no longer a moderator.');render(true)}
+  else if(d.buy){if(!confirm('Buy the '+cap(d.buy)+' Hat for '+d.cost+' Keyz? This is a one-time purchase.'))return;user=(await api('POST','keystone/buy',{tier:d.buy})).user;toast('Welcome to the Keystone Society, '+user.name+'!',4000);render(true)}
   else if(d.gunban){await api('DELETE','games/'+cur.id+'/bans/'+encodeURIComponent(d.gunban));toast(d.gunban+' can play again.');render(true)}
  }catch(x){toast(x.message)}
 });
@@ -262,6 +285,7 @@ async function tickStats(){ // keeps the counters and news live; also tells the 
   if(user&&!s.signedIn){user=null;toast('You were logged out. If you were banned, log in to see why.',6000);render()}
  }catch(e){}
 }
+window.addEventListener('gb:keyz',e=>{const d=e.detail||{};if(user)user.keyz=d.keyz;toast('Daily reward: +'+d.earned+' Keyz!',5000)});
 setInterval(tickStats,8000);
 api('GET','me').then(r=>{user=r.user;if(r.banned)toast('This account is banned '+untilTxt(r.banned)+(r.banned.reason?'. Reason: '+r.banned.reason:''),9000)}).catch(()=>{}).then(()=>render());
 })();

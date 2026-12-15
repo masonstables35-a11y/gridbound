@@ -28,17 +28,81 @@ const OWNER='gridbound';
 const isOwner=u=>!!u&&u.name.toLowerCase()===OWNER;
 const isMod=u=>!!u&&db.mods.includes(u.name.toLowerCase());
 const isStaff=u=>isOwner(u)||isMod(u);
-// ---- Players under 13 can only talk with the chat wheel (fixed phrases chosen by us). Age comes from the birth year given at sign-up. ----
+// ---- Players under 13 get the strict chat filter below. Age comes from the birth year given at sign-up. ----
 const isKid=u=>!!u&&new Date().getFullYear()-u.born<13;
 const kidName=n=>isKid(db.users[String(n).toLowerCase()]);
-const QUICK=['Hello!','Hi everyone!','Good game!','Nice one!','Well done!','Thank you!','You are welcome!','Please','Sorry!','Oops!','Wow!','Cool!','Ha ha!','Yes','No','Maybe','Follow me!','Wait for me!','Over here!','Help!','Can you help me?','I am new here','Let us play together!','Let us go!','Good luck!','That was fun!','See you later!','Bye!'];
+// ---- Chat filter bot. Players under 13 can type, but everything they send or receive passes through this strict filter on the server. ----
+const FILTER_ALL=false; // false: only under-13s get the strict filter. true: strong profanity is also starred out for everyone else
+const LEET={'0':'o','1':'i','!':'i','|':'i','3':'e','4':'a','@':'a','5':'s','$':'s','7':'t','8':'b','9':'g','v':'u'};
+const HOMO={'\u0430':'a','\u0435':'e','\u043e':'o','\u0440':'p','\u0441':'c','\u0445':'x','\u0456':'i','\u0455':'s','\u0458':'j'};
+const squash=x=>x.replace(/(.)\1+/g,'$1');
+const mkLong=a=>a.map(w=>({w,q:squash(w).length>=4?squash(w):null}));
+// "long" words are caught anywhere inside a word; "short" words only when they are the whole word (so "class" and "hello" are fine)
+const CORE_LONG=['fuck','shit','bitch','bastard','cunt','pussy','slut','nigg','fagg','retard','asshole','arsehole','bollock','twat','dildo','blowjob','handjob','cocksuck','motherfuck','dickhead','asswipe','cumshot','jackoff','jerkoff'];
+const CORE_SHORT=['ass','asses','arse','cock','cocks','dick','dicks','cum','cumming','fag','fags','wank','wanker','wanking','jizz','thot','whore','whores','tard'];
+const KID_LONG=['porn','penis','vagina','titty','tits','boob','nude','naked','orgasm','horny','molest','paedo','pedophile','incest','killyourself','masturbat','sperm','erection','dumbass','jackass','discord','snapchat','instagram','tiktok','whatsapp','telegram','skype','facebook','gmail','hotmail','yahoo','outlook','icloud'];
+const KID_SHORT=['sex','sexy','sexting','sext','porno','hentai','xxx','nsfw','onlyfans','erotic','tit','anal','rape','raped','raping','rapist','pedo','nazi','nazis','hitler','kys','kms','damn','damned','dammit','goddamn','hell','crap','piss','pissed','pissing','wtf','stfu','gtfo','idiot','idiots','stupid','dumb','moron','morons','loser','losers','ugly','fatty','cocaine','heroin','meth','lsd','kik','insta'];
+const LONG_CORE=mkLong(CORE_LONG),LONG_ALL=mkLong(CORE_LONG.concat(KID_LONG));
+const SHORT_CORE=new Set(CORE_SHORT),SHORT_ALL=new Set(CORE_SHORT.concat(KID_SHORT));
+const SEV=['fuck','cunt','nigg','faggot','motherfuck']; // the worst words are caught even when spaced out: "f u c k" or "fu ck"
+const KID_RES=[ // links, contact details, personal info and grooming-style phrases (under-13s only)
+ /\b(?:https?:\/\/|www\.)\S+/gi,
+ /[a-z0-9._%+-]+@[a-z0-9.-]+/gi,
+ /[a-z0-9._%+-]+\s*(?:\(at\)|\[at\])\s*[a-z0-9.-]+/gi,
+ /\b[a-z0-9-]+\.(?:com|net|org|io|gg|tv|xyz|app|ly|link|info|ru|cc)\b/gi,
+ /\b[a-z0-9-]+\s*(?:\(dot\)|\[dot\]|\bdot\b)\s*(?:com|net|org|io|gg|tv|xyz|app|ly|link|info|ru|cc)\b/gi,
+ /(?:\d[\s.\-_()]*){7,}/g,
+ /\b(?:my|your)\s+(?:home\s+)?(?:address|phone|email|school)\b/gi,
+ /\b(?:phone|cell|mobile)\s*(?:number|no)\b/gi,
+ /\bi\s+live\s+(?:in|at|near|on)\b/gi,/\bwhere\s+do\s+you\s+live\b/gi,/\bhow\s+old\s+are\s+you\b/gi,/\bwhat\s+school\b/gi,
+ /\b(?:send|show)\s+(?:me\s+)?(?:a\s+)?(?:pic|pics|picture|pictures|photo|photos|selfie|selfies|nudes?)\b/gi,
+ /\b(?:dm|pm|text|call|snap|message)\s+me\b/gi,/\bmeet\s+(?:me|up)\b/gi,/\bcome\s+over\b/gi,/\bhome\s+alone\b/gi,/\bare\s+you\s+alone\b/gi,
+ /\bkill\s*your\s*self\b/gi,/\bgo\s+die\b/gi
+];
+function skel(text){ // keeps only letters, after undoing leetspeak, look-alike letters and accents; map[] points back into the original text
+ const s=[],map=[];
+ for(let i=0;i<text.length;i++){
+  let ch=(text[i].normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase())[0]||'';
+  ch=HOMO[ch]||LEET[ch]||ch;
+  if(ch>='a'&&ch<='z'){s.push(ch);map.push(i)}
+ }
+ return {s:s.join(''),map};
+}
+function filterChat(text,kid){
+ text=String(text);const L=text.length,mk=new Uint8Array(L),SH=kid?SHORT_ALL:SHORT_CORE,LG=kid?LONG_ALL:LONG_CORE;
+ const mark=(a,b)=>{for(let i=a;i<=b&&i<L;i++)mk[i]=1};
+ if(kid)for(const re of KID_RES)for(const m of text.matchAll(re))mark(m.index,m.index+m[0].length-1);
+ const all=skel(text);
+ for(const w of SEV){let i=all.s.indexOf(w);while(i>=0){mark(all.map[i],all.map[i+w.length-1]);i=all.s.indexOf(w,i+1)}}
+ const raw=[...text.matchAll(/[^\s'\u2019]+/g)].map(m=>({i:m.index,e:m.index+m[0].length})),toks=[];
+ const one=t=>t.e-t.i===1&&/[a-z0-9@$!|]/i.test(text[t.i]);
+ for(let k=0;k<raw.length;){let j=k;if(one(raw[k]))while(j+1<raw.length&&one(raw[j+1]))j++;toks.push(j>k?{i:raw[k].i,e:raw[j].e}:raw[k]);k=j+1} // "s h i t" counts as one word
+ for(const a of toks){
+  const t=text.slice(a.i,a.e);
+  if(kid&&/\w\*+\w/.test(t)){mark(a.i,a.e-1);continue} // f*ck, sh*t
+  const {s:x}=skel(t);if(!x)continue;
+  const v=[x,x.replace(/(.)\1{2,}/g,'$1$1'),x.replace(/(.)\1{2,}/g,'$1')],sq=squash(x); // also catches fuuuuck, shiiit
+  if(v.some(y=>SH.has(y))||LG.some(o=>v.some(y=>y.includes(o.w))||(o.q&&sq.includes(o.q))))mark(a.i,a.e-1);
+ }
+ let out='';for(let i=0;i<L;i++)out+=mk[i]&&!/\s/.test(text[i])?'*':text[i];
+ return out;
+}
+// ---- end chat filter bot ----
 const canManageGame=(u,g)=>!!u&&!!g&&(isStaff(u)||u.name===g.by);
 // bans: until = timestamp, or 0 for permanent. Expired bans clean themselves up.
 const getBan=(map,name)=>{const k=String(name).toLowerCase(),b=map&&map[k];if(!b)return null;if(b.until&&b.until<=Date.now()){delete map[k];save();return null}return b};
 const siteBan=name=>getBan(db.bans,name);
 const meRaw=req=>{const l=db.sessions[cookie(req).gb];return l&&db.users[l]?db.users[l]:null};
 const me=req=>{const u=meRaw(req);return u&&!siteBan(u.name)?u:null}; // a banned account is treated as logged out
-const self=u=>({name:u.name,id:u.id,joined:u.created,owner:isOwner(u),staff:isStaff(u),kid:isKid(u)});
+const self=u=>({name:u.name,id:u.id,joined:u.created,owner:isOwner(u),staff:isStaff(u),kid:isKid(u),keyz:u.keyz||0,tier:u.keystone||''});
+// ---- Keyz (free currency) and the Keystone Society (one-time hats bought with Keyz) ----
+const KEYZ_DAILY=15,KEYZ_GAMES=3,KEYZ_SECS=300; // 15 Keyz a day for playing 3 different games for 5 minutes each
+const KEYSTONE={bronze:{price:150,bonus:0},silver:{price:500,bonus:.15},gold:{price:1000,bonus:.30}}; // the Gold price is a guess: change it here
+const TIERS=Object.keys(KEYSTONE),cap=x=>x[0].toUpperCase()+x.slice(1);
+const utcDay=()=>new Date().toISOString().slice(0,10);
+const keyzDaily=u=>Math.floor(KEYZ_DAILY*(1+((KEYSTONE[u.keystone]||{}).bonus||0))); // Bronze 15, Silver 17, Gold 19
+function keyzToday(u){const d=utcDay();if(!u.kz||u.kz.day!==d)u.kz={day:d,secs:{},paid:false};return u.kz}
+const keyzInfo=u=>{const kz=keyzToday(u);return {keyz:u.keyz||0,tier:u.keystone||'',daily:keyzDaily(u),games:Math.min(KEYZ_GAMES,Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length),need:KEYZ_GAMES,mins:KEYZ_SECS/60,paid:kz.paid,shop:KEYSTONE}};
 const banText=b=>(b.until?'until '+new Date(b.until).toUTCString():'permanently')+(b.reason?'. Reason: '+b.reason:'');
 function parseDur(s){s=String(s||'').toLowerCase().trim();if(s==='perm'||s==='permanent'||s==='forever')return 0;const m=s.match(/^(\d{1,4})([mhdw])$/);if(!m)return null;const ms=+m[1]*{m:60000,h:3600000,d:86400000,w:604800000}[m[2]];return ms>0?Date.now()+ms:null}
 const logMod=(by,action,target,detail)=>{db.modlog.push({at:Date.now(),by,action,target:target||'',detail:detail||''});if(db.modlog.length>300)db.modlog.splice(0,db.modlog.length-300)};
@@ -105,6 +169,7 @@ async function api(req,res,p,url){
   if(!/^[A-Za-z0-9_]{3,20}$/.test(n))return fail(res,400,'Username must be 3-20 letters, numbers or underscores.');
   const ln=n.toLowerCase(),norm=ln.replace(/_/g,'').replace(/0/g,'o').replace(/[1!]/g,'i').replace(/3/g,'e');
   if(ln!==OWNER&&(norm.includes('gridbound')||/^(admin|administrator|moderator|staff|support|system|server|official)$/.test(ln)))return fail(res,400,'That username is reserved. Choose another.');
+  if(ln!==OWNER&&filterChat(n,true)!==n)return fail(res,400,'That username is not allowed. Choose another.');
   if(db.users[ln])return fail(res,400,'That username is taken. Choose another.');
   if(!/^\S+@\S+\.\S+$/.test(b.email||''))return fail(res,400,'Enter a valid email address.');
   if(pw.length<8)return fail(res,400,'Password needs at least 8 characters.');
@@ -125,6 +190,17 @@ async function api(req,res,p,url){
   return startSession(req,res,a.name);
  }
  if(p==='logout'&&M==='POST'){delete db.sessions[cookie(req).gb];save();return send(res,200,{ok:1},{'Set-Cookie':'gb=; Path=/; Max-Age=0'})}
+ if(p==='keyz'&&M==='GET')return send(res,200,u?keyzInfo(u):{shop:KEYSTONE},{'Cache-Control':'no-store'});
+ if(p==='keystone/buy'&&M==='POST'){ // one-time purchase; buying a higher hat later only costs the difference
+  if(!u)return fail(res,401,'Log in first.');
+  const t=String(b.tier||'').toLowerCase(),T=KEYSTONE[t];if(!T)return fail(res,400,'Choose the Bronze, Silver or Gold hat.');
+  const have=u.keystone?TIERS.indexOf(u.keystone):-1,want=TIERS.indexOf(t);
+  if(want<=have)return fail(res,400,want===have?'You already own the '+cap(t)+' Hat.':'You already own a better hat.');
+  const cost=T.price-(have>=0?KEYSTONE[u.keystone].price:0);
+  if((u.keyz||0)<cost)return fail(res,400,'You need '+cost+' Keyz for this and you have '+(u.keyz||0)+'.');
+  u.keyz=(u.keyz||0)-cost;u.keystone=t;u.keystoneAt=Date.now();save();
+  return send(res,200,{user:self(u),cost});
+ }
 
  if(p==='stats'&&M==='GET')return send(res,200,{accounts:Object.keys(db.users).length,online:onlineCount(),news:{text:db.news.text,at:db.news.at},signedIn:!!u},{'Cache-Control':'no-store'});
  const um=p.match(/^users\/(\w+)(?:\/(report))?$/);
@@ -139,7 +215,7 @@ async function api(req,res,p,url){
    if(db.reports.some(r=>r.status==='open'&&r.type==='player'&&r.by===u.name&&r.target===t.name))return fail(res,400,'You already reported this player. Staff will review it.');
    addReport({type:'player',target:t.name,by:u.name,reason:b.reason,details});return send(res,200,{ok:1});
   }
-  if(!um[2]&&M==='GET')return send(res,200,{profile:{name:t.name,id:t.id,joined:t.created,role:isOwner(t)?'Owner':isMod(t)?'Moderator':'',games:db.games.filter(g=>g.by===t.name).slice().reverse().slice(0,24).map(pub)}});
+  if(!um[2]&&M==='GET')return send(res,200,{profile:{name:t.name,id:t.id,joined:t.created,role:isOwner(t)?'Owner':isMod(t)?'Moderator':'',tier:t.keystone||'',games:db.games.filter(g=>g.by===t.name).slice().reverse().slice(0,24).map(pub)}});
  }
  if(p.startsWith('admin/')){ // everything here is checked on the server: hiding the panel in the page is not what protects it
   if(!isStaff(u))return fail(res,403,'Staff only.');
@@ -168,6 +244,12 @@ async function api(req,res,p,url){
    if(b.add===false){db.mods=db.mods.filter(x=>x!==k);logMod(u.name,'removed moderator',t.name)}
    else{if(!db.mods.includes(k))db.mods.push(k);logMod(u.name,'added moderator',t.name)}
    save();return send(res,200,{ok:1});
+  }
+  if(p==='admin/keyz'&&M==='POST'){
+   if(!isOwner(u))return fail(res,403,'Only the owner can give Keyz.');
+   const t=db.users[String(b.name||'').trim().toLowerCase()];if(!t)return fail(res,404,'No user with that username.');
+   const n=Math.trunc(+b.amount);if(!isFinite(n)||n===0||Math.abs(n)>100000)return fail(res,400,'Enter a whole number of Keyz that is not 0.');
+   t.keyz=Math.max(0,(t.keyz||0)+n);logMod(u.name,n>0?'gave Keyz':'took Keyz',t.name,String(Math.abs(n)));save();return send(res,200,{ok:1,keyz:t.keyz});
   }
   if(p==='admin/news'&&M==='POST'){
    if(!isOwner(u))return fail(res,403,'Only the owner can update the news.');
@@ -221,8 +303,12 @@ async function api(req,res,p,url){
    if(!u)return fail(res,401,'Log in to be on the leaderboard.');
    if(limited(u.name,'ping'+g.id,6,60000))return fail(res,429,'Slow down.');
    g.board=g.board||{};const k=u.name.toLowerCase(),e=g.board[k]||(g.board[k]={name:u.name,secs:0,last:0}),n=Date.now();
-   const gap=e.last?(n-e.last)/1000:0;if(gap>=5)e.secs+=Math.min(gap,35);e.last=n;save();
-   return send(res,200,{ok:1});
+   const gap=e.last?(n-e.last)/1000:0;if(gap>=5)e.secs+=Math.min(gap,35);e.last=n;
+   let earned=0;
+   if(gap>=5&&gap<=45&&g.by!==u.name){const kz=keyzToday(u);kz.secs[g.id]=(kz.secs[g.id]||0)+gap;
+    if(!kz.paid&&Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length>=KEYZ_GAMES){kz.paid=true;earned=keyzDaily(u);u.keyz=(u.keyz||0)+earned}}
+   save();
+   return send(res,200,{ok:1,earned,keyz:u.keyz||0});
   }
   if(m[2]==='servers'){
    if(M==='GET')return send(res,200,{servers:[...rooms.values()].filter(r=>r.gameId===g.id).map(r=>({id:r.id,host:r.host,players:r.clients.size,max:r.max,names:[...r.clients].map(c=>c.name)}))});
@@ -266,7 +352,7 @@ async function api(req,res,p,url){
   if(m&&M==='DELETE'){u.friends=u.friends.filter(n=>n.toLowerCase()!==m[1].toLowerCase());save();return send(res,200,{ok:1})}
   m=p.match(/^chat\/(\w+)$/);
   if(m){
-   if(isKid(u)||kidName(m[1]))return fail(res,403,'Direct messages are not available when a player is under 13. Use the chat wheel in games.');
+   if(isKid(u)||kidName(m[1]))return fail(res,403,'Direct messages are not available when a player is under 13. Use the game chat instead.');
    if(!mutual(u,m[1]))return fail(res,403,'You can chat once you have both added each other.');
    const k=ckey(u.name,m[1]),l=db.chats[k]=db.chats[k]||[];
    if(M==='GET')return send(res,200,{messages:l.slice(-50)});
@@ -308,21 +394,16 @@ function wsParse(c,room){
   if(m.type==='send'){if(JSON.stringify(m.data===undefined?null:m.data).length>2000)continue;for(const o of room.clients)if(o!==c)wsSend(o,{type:'msg',from:c.name,data:m.data})}
   else if(m.type==='chat'){
    const t=String(m.text||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,200);if(!t)continue;
-   if(c.kid){sysTo(c,'Use the chat wheel to talk. Press Enter to open it.');continue} // under-13s cannot type chat or commands
+   if(c.kid&&t[0]==='/'){sysTo(c,'Commands are not available for players under 13.');continue}
    if(t[0]==='/'){runCmd(c,room,t);continue} // commands are not part of the 6-per-10-seconds chat limit (the 40-per-second flood limit above still applies)
    c.ct=(c.ct||[]).filter(x=>now-x<10000); // at most 6 messages every 10 seconds
    if(c.ct.length>=6){wsSend(c,{type:'error',error:'You are sending messages too fast.'});continue}
    c.ct.push(now);
    const mu=room.muted&&room.muted.get(c.name.toLowerCase());if(mu!==undefined&&(mu===0||mu>now)){sysTo(c,'You are muted on this server.');continue}
-   for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:t}); // everyone sees typed chat, including under-13s (they just cannot type)
-  }
-  else if(m.type==='quick'){ // chat wheel: the client sends a number, the server turns it into one of our fixed phrases
-   const ph=Number.isInteger(m.id)?QUICK[m.id]:undefined;if(ph===undefined)continue;
-   c.ct=(c.ct||[]).filter(x=>now-x<10000);
-   if(c.ct.length>=6){wsSend(c,{type:'error',error:'You are sending messages too fast.'});continue}
-   c.ct.push(now);
-   const mu=room.muted&&room.muted.get(c.name.toLowerCase());if(mu!==undefined&&(mu===0||mu>now)){sysTo(c,'You are muted on this server.');continue}
-   for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:ph,q:1});
+   const kidTxt=filterChat(t,true),stdTxt=FILTER_ALL?filterChat(t,false):t; // under-13s always get the strict version, whoever wrote the message
+   if(c.kid&&kidTxt!==t&&!/[a-z0-9]/i.test(kidTxt)){sysTo(c,'That message was hidden by the chat filter.');continue}
+   if(c.kid&&kidTxt!==t)sysTo(c,'Some words were hidden by the chat filter.');
+   for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:c.kid||o.kid?kidTxt:stdTxt});
   }
  }
 }
@@ -338,7 +419,7 @@ function runCmd(c,room,t){
  const guard=o=>{const ou=db.users[o.name.toLowerCase()];return isOwner(ou)||(isStaff(ou)&&!staff)}; // nobody can touch the owner; only staff can touch staff
  if(k==='help')return say('Commands: /players, /kick name [reason], /ban name [30m|1h|1d|7d|perm] [reason], /unban name, /bans, /mute name [minutes], /unmute name, /respawn name|all, /announce message'+(staff?', /siteban name [duration] [reason], /siteunban name':''));
  if(k==='players')return say('Players ('+room.clients.size+'): '+[...room.clients].map(o=>o.name).join(', '));
- if(k==='announce'){const x=a.join(' ').trim();if(!x)return say('Usage: /announce message');for(const o of room.clients)sysTo(o,'ANNOUNCEMENT: '+x);return}
+ if(k==='announce'){const x=a.join(' ').trim();if(!x)return say('Usage: /announce message');for(const o of room.clients)sysTo(o,'ANNOUNCEMENT: '+(o.kid?filterChat(x,true):x));return}
  if(k==='kick'){
   const o=find(a[0]);if(!o)return say('That player is not on this server. Usage: /kick name [reason]');
   if(o===c)return say('You cannot kick yourself.');if(guard(o))return say('You cannot kick '+o.name+'.');
@@ -388,7 +469,7 @@ srv.on('upgrade',(req,socket)=>{
  const u=me(req);
  if(!u){socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');socket.destroy();return}
  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+crypto.createHash('sha1').update(key+GUID).digest('base64')+'\r\n\r\n');
- const c={socket,name:u.name,buf:Buffer.alloc(0),n:0,t:Date.now(),kid:isKid(u)};
+ const c={socket,name:u.name,buf:Buffer.alloc(0),n:0,t:Date.now(),kid:isKid(u),tier:u.keystone||''};
  const room=rooms.get(url.searchParams.get('room'));
  if(!room){wsSend(c,{type:'error',error:'That server no longer exists.'});return wsClose(c)}
  const rg=db.games.find(x=>x.id===room.gameId);
@@ -396,8 +477,8 @@ srv.on('upgrade',(req,socket)=>{
  if(room.clients.size>=room.max){wsSend(c,{type:'error',error:'That server is full.'});return wsClose(c)}
  for(const o of [...room.clients])if(o.name===u.name){room.clients.delete(o);wsSend(o,{type:'error',error:'You joined from another tab.'});wsClose(o)}
  room.clients.add(c);room.empty=0;
- wsSend(c,{type:'init',you:u.name,players:[...room.clients].map(x=>x.name),quick:c.kid?QUICK:undefined});
- for(const o of room.clients)if(o!==c)wsSend(o,{type:'join',player:u.name});
+ wsSend(c,{type:'init',you:u.name,players:[...room.clients].map(x=>x.name),kid:c.kid,tiers:Object.fromEntries([...room.clients].filter(x=>x.tier).map(x=>[x.name,x.tier]))});
+ for(const o of room.clients)if(o!==c)wsSend(o,{type:'join',player:u.name,tier:c.tier});
  socket.on('data',d=>{c.buf=Buffer.concat([c.buf,d]);if(c.buf.length>10000)return wsClose(c);wsParse(c,room)});
  const gone=()=>{if(room.clients.delete(c)){for(const o of room.clients)wsSend(o,{type:'leave',player:u.name});if(!room.clients.size)room.empty=Date.now()}};
  socket.on('end',()=>socket.end());socket.on('close',gone);socket.on('error',gone);

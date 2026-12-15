@@ -77,3 +77,13 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .agree input{margin-top:3px}
 
 .agree[hidden]{display:none}
+
+/* Keyz + Keystone Society */
+.ksym{width:1.15em;height:1.15em;vertical-align:-.2em;margin-right:5px}
+.ksym.big{display:block;width:56px;height:56px;margin:0 auto 6px}
+.tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.tier{background:#fff;border:2px solid var(--line);border-radius:10px;padding:14px;text-align:center}
+.tier.bronze{border-color:#cd7f32}.tier.silver{border-color:#aab4c2}.tier.gold{border-color:#ffd23f;box-shadow:0 0 0 2px rgba(255,210,63,.35)}
+.tier h3{margin:0;color:var(--ink);font-size:20px}
+.tier .price{font-weight:bold;color:var(--navy2);font-size:19px;margin:2px 0 6px}
+.tier ul{text-align:left;margin:8px 0 12px;padding-left:18px}

@@ -3,7 +3,7 @@
    Needs three.js (r128) loaded before this file. */
 (function(){
 'use strict';
-const KEY='gb_workshop_v1', MAX_PARTS=1000, BUILD='2026-12-13 fullscreen';
+const KEY='gb_workshop_v1', MAX_PARTS=1000, BUILD='2026-12-15 keyz-keystone';
 const MATS={Plastic:{r:.55,m:0},Metal:{r:.3,m:.85},Matte:{r:1,m:0},Neon:{r:.4,m:0,e:1}};
 const AXC=[0xff4a4a,0x3fd23f,0x4a74ff], AXV=[[1,0,0],[0,1,0],[0,0,1]];
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -569,12 +569,33 @@ function addFace(T,head,r,band){
  im.src='face.png';
 }
 function makeAvatar(T,body,limb){
- const av=new T.Group(),bx=(wd,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(wd,h,d),new T.MeshStandardMaterial({color:c,roughness:.6}));m.position.set(x,y,0);m.castShadow=true;av.add(m)};
- bx(1.8,2,1,body,0,2.7);bx(.8,1.7,.9,0x27408b,-.5,.85);bx(.8,1.7,.9,0x27408b,.5,.85);bx(.6,1.9,.8,limb,-1.25,2.7);bx(.6,1.9,.8,limb,1.25,2.7);
+ const av=new T.Group(),mat=c=>new T.MeshStandardMaterial({color:c,roughness:.6});
+ const bx=(parent,wd,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(wd,h,d),mat(c));m.position.set(x,y,0);m.castShadow=true;parent.add(m)};
+ const pivot=(x,y)=>{const g=new T.Group();g.position.set(x,y,0);av.add(g);return g};
+ bx(av,1.8,2,1,body,0,2.7); // torso
+ const ll=pivot(-.5,1.7),rl=pivot(.5,1.7),la=pivot(-1.25,3.65),ra=pivot(1.25,3.65); // hips and shoulders
+ bx(ll,.8,1.7,.9,0x27408b,0,-.85);bx(rl,.8,1.7,.9,0x27408b,0,-.85);bx(la,.6,1.9,.8,limb,0,-.95);bx(ra,.6,1.9,.8,limb,0,-.95);
  const HR=.68,HH=1.15,HB=.16; // head: radius, height, rounded-edge size
- const head=new T.Mesh(roundedHead(T,HR,HH,HB),new T.MeshStandardMaterial({color:limb,roughness:.6}));head.position.y=4.3;head.castShadow=true;av.add(head);
+ const head=new T.Mesh(roundedHead(T,HR,HH,HB),mat(limb));head.position.y=4.3;head.castShadow=true;av.add(head);
  addFace(T,head,HR,HH-HB*2);
+ av.userData.rig={la,ra,ll,rl,t:Math.random()*6,ph:0,walk:0,air:0,ag:0};
  return av;
+}
+// R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
+function animateAvatar(av,dt,moving,onGround){
+ const R=av.userData.rig;if(!R)return;
+ dt=Math.min(Math.max(dt,0),.1);const k=Math.min(1,dt*12);
+ R.t+=dt;R.ag=onGround?0:R.ag+dt;
+ const air=R.ag>.12?1:0;
+ R.air+=(air-R.air)*k;R.walk+=((moving&&!air?1:0)-R.walk)*k;
+ if(moving&&!air)R.ph+=dt*9;
+ const sw=Math.sin(R.ph),id=Math.sin(R.t*1.7),A=1-R.air,w=R.walk;
+ R.la.rotation.x=(sw*w+id*.07*(1-w))*A-2.7*R.air;
+ R.ra.rotation.x=(-sw*w-id*.07*(1-w))*A-2.7*R.air;
+ R.ll.rotation.x=-sw*.85*w*A+.2*R.air;
+ R.rl.rotation.x=sw*.85*w*A-.2*R.air;
+ R.la.rotation.z=(-.04+id*.03)*(1-w)*A;
+ R.ra.rotation.z=(.04-id*.03)*(1-w)*A;
 }
 function makeBubble(T,text){
  const W=512,pad=24,c=document.createElement('canvas');c.width=W;let x=c.getContext('2d');
@@ -597,12 +618,23 @@ function makeBubble(T,text){
  const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false}));
  s.scale.set(11,11*H/W,1);s.position.y=7.5+s.scale.y/2;s.renderOrder=6;return s;
 }
-function nameTag(T,name){
- const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');
- x.font='bold 34px "Trebuchet MS",Verdana,sans-serif';x.textAlign='center';x.textBaseline='middle';x.lineWidth=7;x.strokeStyle='rgba(10,36,88,.9)';
- const t=String(name).slice(0,20);x.strokeText(t,128,34);x.fillStyle='#fff';x.fillText(t,128,34);
+const TIERC={bronze:['#cd7f32','#6b3d12'],silver:['#dfe5ee','#5f6b7c'],gold:['#ffd23f','#9a6a00']};
+function drawKeystone(x,cx,cy,sc,tier){ // a small keystone; the Gold one has a star on it
+ const [f,k]=TIERC[tier];x.save();x.translate(cx,cy);x.scale(sc,sc);
+ x.beginPath();x.moveTo(-8,-9);x.lineTo(8,-9);x.lineTo(5,9);x.lineTo(-5,9);x.closePath();
+ x.fillStyle=f;x.fill();x.lineWidth=1.6;x.strokeStyle=k;x.lineJoin='round';x.stroke();
+ if(tier==='gold'){x.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?2.2:5;x[i?'lineTo':'moveTo'](Math.cos(a)*r,-1+Math.sin(a)*r)}x.closePath();x.fillStyle='#fff6c8';x.fill();x.lineWidth=.8;x.stroke()}
+ else{x.fillStyle=k;x.beginPath();x.arc(0,-2.5,2,0,Math.PI*2);x.fill();x.fillRect(-.8,-1.5,1.6,5)}
+ x.restore();
+}
+function nameTag(T,name,tier){
+ const c=document.createElement('canvas');c.width=320;c.height=64;const x=c.getContext('2d');
+ x.font='bold 34px "Trebuchet MS",Verdana,sans-serif';x.textAlign='left';x.textBaseline='middle';x.lineWidth=7;x.strokeStyle='rgba(10,36,88,.9)';
+ const t=String(name).slice(0,20),tw=Math.min(250,x.measureText(t).width),sym=TIERC[tier]?38:0,gap=sym?6:0,left=(320-(sym+gap+tw))/2;
+ if(sym)drawKeystone(x,left+sym/2,32,2,tier);
+ x.strokeText(t,left+sym+gap,34,250);x.fillStyle='#fff';x.fillText(t,left+sym+gap,34,250);
  const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false}));
- s.scale.set(8,2,1);s.position.y=6.6;s.renderOrder=5;return s;
+ s.scale.set(10,2,1);s.position.y=6.6;s.renderOrder=5;return s;
 }
 function play(host,world,opt){
  stopPlay();opt=opt||{};host.innerHTML='';
@@ -624,6 +656,7 @@ function play(host,world,opt){
  const cam=new T.PerspectiveCamera(65,1,.1,1500);
  const G=geometries(T),cols=[];let spawn=null;
  const av=makeAvatar(T,0x2f7bff,0xffd23f);
+ if(opt.you&&opt.you!=='Guest')av.add(nameTag(T,opt.you,opt.tier||''));
  av.visible=false;sc.add(av);
  const pos=new T.Vector3();let sp=[0,4,0];
  let vy=0,grounded=false,face=0;const respawn=()=>{pos.set(sp[0],sp[1],sp[2]);vy=0};
@@ -691,7 +724,7 @@ function play(host,world,opt){
   if(!d||typeof d!=='object')return;
   const x=+d.x,y=+d.y,z=+d.z,rr=+d.r;if(!(isFinite(x)&&isFinite(y)&&isFinite(z)&&isFinite(rr)))return;
   let o=remotes.get(from);
-  if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);g.add(nameTag(T,from));g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
+  if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);g.add(nameTag(T,from,(net.tiers&&net.tiers[from])||''));g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
   o.t=[clamp(x,-5000,5000),clamp(y,-1000,5000),clamp(z,-5000,5000)];o.r=rr;
  };
  const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true)};
@@ -702,8 +735,8 @@ function play(host,world,opt){
  if(net){
   hint.textContent+=' Chat: Enter.';
   cl=el('div','wsc');cl.setAttribute('aria-live','polite');host.appendChild(cl);
-  if(!net.kid){ // players under 13 get the chat wheel instead of a typing box
-   ci=el('input','wsc-in');ci.type='text';ci.maxLength=200;ci.hidden=true;ci.placeholder='Type a message and press Enter';ci.setAttribute('aria-label','Chat message');host.appendChild(ci);
+  { // everyone types; the server filters chat for players under 13
+   ci=el('input','wsc-in');ci.type='text';ci.maxLength=200;ci.hidden=true;ci.placeholder=net.kid?'Type a message (chat is filtered)':'Type a message and press Enter';ci.setAttribute('aria-label','Chat message');host.appendChild(ci);
    ci.onkeydown=e=>{
     e.stopPropagation();
     if(e.key==='Enter'){const t=ci.value.trim();if(t&&net.chat)net.chat(t);ci.value='';closeChat()}
@@ -713,25 +746,10 @@ function play(host,world,opt){
  }
  // chat wheel (under-13s): scroll or use Up/Down, Enter sends one of the server's fixed phrases
  let wq=null,wi=0,wOpen=false;
- if(net&&net.kid&&net.quick&&net.quick.length){
-  const n=net.quick.length,wrap=i=>((i%n)+n)%n;
-  wq=el('div','wsq');wq.hidden=true;wq.setAttribute('role','listbox');wq.setAttribute('aria-label','Chat wheel');host.appendChild(wq);
-  const draw=()=>{wq.replaceChildren(el('p','wsq-t','Chat wheel: scroll, then press Enter'));
-   for(let d=-2;d<=2;d++){const i=wrap(wi+d),b=el('button','wsq-i'+(d===0?' sel':''),net.quick[i]);b.type='button';b.style.opacity=String(1-Math.abs(d)*.25);
-    b.onclick=()=>{if(d===0)pick();else{wi=i;draw()}};wq.appendChild(b)}};
-  const pick=()=>{if(net.sendQuick)net.sendQuick(wi);closeWheel()};
-  wq.addEventListener('wheel',e=>{e.preventDefault();wi=wrap(wi+(e.deltaY>0?1:-1));draw()},{passive:false});
-  H.wheel={open:()=>{if(menuOpen)return;for(const k in keys)delete keys[k];wOpen=true;wq.hidden=false;draw()},close:()=>{wOpen=false;wq.hidden=true;cv.focus({preventScroll:true})},key:e=>{
-   if(e.code==='Enter'){e.preventDefault();if(!e.repeat)pick()} // holding Enter must not spam a phrase
-   else if(e.code==='Escape'){e.preventDefault();closeWheel()}
-   else if(e.code==='ArrowDown'||e.code==='KeyS'){e.preventDefault();wi=wrap(wi+1);draw()}
-   else if(e.code==='ArrowUp'||e.code==='KeyW'){e.preventDefault();wi=wrap(wi-1);draw()}}};
-  const cb=el('button','ws-btn','Chat');cb.type='button';cb.title='Open the chat wheel (Enter)';cb.onclick=()=>openWheel();hud.insertBefore(cb,lb);
- }
  function openWheel(){if(H.wheel)H.wheel.open()}
  function closeWheel(){if(H.wheel)H.wheel.close()}
  function wheelKey(e){if(H.wheel)H.wheel.key(e)}
- function openChat(){if(menuOpen)return;if(net&&net.kid){openWheel();return}if(!ci)return;for(const k in keys)delete keys[k];ci.hidden=false;cl.classList.add('open');ci.focus()}
+ function openChat(){if(menuOpen)return;if(!ci)return;for(const k in keys)delete keys[k];ci.hidden=false;cl.classList.add('open');ci.focus()}
  function closeChat(){if(!ci)return;ci.hidden=true;cl.classList.remove('open');cv.focus({preventScroll:true})}
  const bubs=new Map(); // speech bubbles above heads: group -> {s,exp}
  function clearBubble(g){const b=bubs.get(g);if(!b)return;g.remove(b.s);b.s.material.map.dispose();b.s.material.dispose();bubs.delete(g)}
@@ -779,18 +797,22 @@ function play(host,world,opt){
  function begin(){
   respawn();av.visible=true;started=true;hint.style.visibility='visible';
   if(opt.gameId&&opt.you&&opt.you!=='Guest'){ // count time played for the leaderboard
-   const ping=()=>{if(!document.hidden)fetch('/api/games/'+opt.gameId+'/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})};
+   let lastAct=performance.now();const act=()=>{lastAct=performance.now()};for(const ev of ['keydown','pointerdown','pointermove'])lis(window,ev,act);
+   const ping=()=>{if(document.hidden||performance.now()-lastAct>120000)return; // counts only while the tab is visible and you are doing something
+    fetch('/api/games/'+opt.gameId+'/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(r=>r.json()).then(j=>{if(j&&j.earned)window.dispatchEvent(new CustomEvent('gb:keyz',{detail:j}))}).catch(()=>{})};
    ping();H.iv=setInterval(ping,30000);
   }
-  let last=performance.now(),acc=0;
+  let last=performance.now(),acc=0,apx=pos.x,apz=pos.z;
   const loop=now=>{
-   H.raf=requestAnimationFrame(loop);acc+=Math.min(.1,(now-last)/1000);last=now;
+   H.raf=requestAnimationFrame(loop);const fdt=Math.min(.1,(now-last)/1000);acc+=fdt;last=now;
    let n=0;while(acc>=STEP&&n<6){step(STEP);acc-=STEP;n++}if(n===6)acc=0;
    av.position.copy(pos);let da=face-av.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));av.rotation.y+=da*.25;
+   animateAvatar(av,fdt,Math.hypot(pos.x-apx,pos.z-apz)/Math.max(fdt,.001)>2,grounded);apx=pos.x;apz=pos.z;
    if(net){
     netAcc+=1/60;if(netAcc>=1/15){netAcc=0;sendState()}
     const nowT=performance.now();for(const [g,b] of [...bubs]){const left=b.exp-nowT;if(left<=0)clearBubble(g);else if(left<600)b.s.material.opacity=left/600}
-    for(const o of remotes.values()){const p=o.g.position;p.x+=(o.t[0]-p.x)*.3;p.y+=(o.t[1]-p.y)*.3;p.z+=(o.t[2]-p.z)*.3;let dr=o.r-o.g.rotation.y;dr=Math.atan2(Math.sin(dr),Math.cos(dr));o.g.rotation.y+=dr*.3}
+    for(const o of remotes.values()){const p=o.g.position,ox=p.x,oy=p.y,oz=p.z;p.x+=(o.t[0]-p.x)*.3;p.y+=(o.t[1]-p.y)*.3;p.z+=(o.t[2]-p.z)*.3;let dr=o.r-o.g.rotation.y;dr=Math.atan2(Math.sin(dr),Math.cos(dr));o.g.rotation.y+=dr*.3;
+     animateAvatar(o.g,fdt,Math.hypot(p.x-ox,p.z-oz)/Math.max(fdt,.001)>2,Math.abs(p.y-oy)/Math.max(fdt,.001)<6)}
    }
    const cp=Math.cos(cm.pitch),ty=pos.y+3.2;
    cam.position.set(pos.x+cm.dist*cp*Math.sin(cm.yaw),ty+cm.dist*Math.sin(cm.pitch),pos.z+cm.dist*cp*Math.cos(cm.yaw));
