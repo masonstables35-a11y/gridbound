@@ -88,7 +88,8 @@ async create(){
  <label for="gg">Genre</label><select id="gg"><option>Adventure</option><option>Action</option><option>Racing</option><option>Puzzle</option><option>Simulation</option><option>Social</option></select>
  <label for="gt">Thumbnail (optional image from your computer)</label><input type="file" id="gt" accept="image/*">
  <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140"></textarea>
- <label for="gc">Game code (one HTML file, 200 KB max)</label><textarea id="gc" rows="8" placeholder="Paste your game as a single HTML file. It runs in a sandbox when people press PLAY."></textarea>
+ <label for="gm">Map script</label><textarea id="gm" rows="8" required placeholder="gb.part({name:'Floor',pos:[0,-1,0],size:[100,2,100],color:'#4f9d3a'});"></textarea>
+ <label for="gc">Gameplay script (optional)</label><textarea id="gc" rows="8" placeholder="gb.on('touch', part => { if (part.name === 'Goal') gb.toast('You win!'); });"></textarea>
  <p class="err" id="ce"></p><button class="btn green">Publish game</button></form>`)+
  panel('Your games',mine.length?grid(mine):none('You have not published a game yet.'))},
 async workshop(){return panel('Workshop','<div id="ws-host"></div>')},
@@ -155,28 +156,13 @@ async login(){
  <button class="btn">Log in</button> <a href="#signup">Create an account</a></form>`)}
 };
 
-let ws=null,net=null,htmlPing=0,state={you:'Guest',players:[]};
-const frameEl=()=>document.querySelector('.player');
-const toGame=m=>{const f=frameEl();if(f&&f.contentWindow)f.contentWindow.postMessage(m,'*')};
+let ws=null,net=null,state={you:'Guest',players:[]};
 function leave(){net=null;if(ws){const s=ws;ws=null;try{s.close()}catch(e){}}}
-window.addEventListener('message',e=>{
- const f=frameEl();if(!f||e.source!==f.contentWindow)return;const d=e.data||{};
- if(d.type==='gb:ready')toGame({type:'gb:init',you:state.you,players:state.players});
- else if(d.type==='gb:send'&&ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d.data}))});
-const chatIn=()=>state.quick?'<select id="rt" aria-label="Chat wheel">'+state.quick.map((q,i)=>'<option value="'+i+'">'+esc(q)+'</option>').join('')+'</select>':'<input type="text" id="rt" maxlength="200" aria-label="Server chat" autocomplete="off">';
-function mount(room){
- const st=$('#stage');
- st.innerHTML='<iframe class="player" sandbox="allow-scripts" title="Game"></iframe>'+(room?'<div class="chat" id="rc"></div><form class="chatform" id="rf">'+chatIn()+'<button class="btn small">Send</button><button class="btn small" type="button" data-leave="1">Leave server</button></form>':'');
- st.firstChild.srcdoc=cur.code;
- clearInterval(htmlPing);
- htmlPing=setInterval(()=>{const f=frameEl();if(!f||!user||!cur||document.hidden||document.activeElement!==f)return;api('POST','games/'+cur.id+'/ping').then(r=>{if(r.earned)window.dispatchEvent(new CustomEvent('gb:keyz',{detail:r}))}).catch(()=>{})},30000);
- const f=$('#rf');if(f)f.onsubmit=ev=>{ev.preventDefault();const i=$('#rt');if(!ws||ws.readyState!==1)return;if(state.quick){ws.send(JSON.stringify({type:'quick',id:+i.value}));return}if(i.value.trim())ws.send(JSON.stringify({type:'chat',text:i.value}));i.value=''};
- st.scrollIntoView({behavior:'smooth'});
-}
+const noPlay=()=>cur.kind==='html'?'This game used the old player. Its creator needs to upload it again as a map script.':'This game has no playable content yet.';
 function solo(){
- if(!cur.playable)return $('#stage').innerHTML=none('This game has no playable content yet.');
- if(cur.world){leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';$('#stage').scrollIntoView({behavior:'smooth'});Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,tier:user?user.tier:'',founder:!!(user&&user.founder)});api('POST','games/'+cur.id+'/play').catch(()=>{});return}
- leave();state={you:user?user.name:'Guest',players:[user?user.name:'Guest']};mount(false);
+ if(!cur.playable)return $('#stage').innerHTML=none(noPlay());
+ leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
+ Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,tier:user?user.tier:'',founder:!!(user&&user.founder)});
  api('POST','games/'+cur.id+'/play').catch(()=>{});
 }
 function mountWorld(m){
@@ -191,16 +177,15 @@ async function refreshServers(){
 }
 function join(id){
  if(!user){toast('Log in to play with others.');return go('login')}
- if(!cur.playable)return toast('This game has no playable content yet.');
+ if(!cur.playable)return toast(noPlay());
  leave();srvMsg('');
  const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+id);
  s.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,tiers:m.tiers||{},founders:Object.fromEntries((m.founders||[]).map(n=>[n,1]))};if(cur.world)mountWorld(m);else{mount(true);toGame({type:'gb:init',you:state.you,players:state.players})}}
-  else if(m.type==='join'){state.players.push(m.player);if(m.tier&&state.tiers)state.tiers[m.player]=m.tier;if(m.founder&&state.founders)state.founders[m.player]=1;if(net)net.join(m.player);else toGame({type:'gb:join',player:m.player})}
-  else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player);else toGame({type:'gb:leave',player:m.player})}
-  else if(m.type==='msg'){if(net)net.msg(m.from,m.data);else toGame({type:'gb:msg',from:m.from,data:m.data})}
+  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,tiers:m.tiers||{},founders:Object.fromEntries((m.founders||[]).map(n=>[n,1]))};mountWorld(m)}
+  else if(m.type==='join'){state.players.push(m.player);if(m.tier&&state.tiers)state.tiers[m.player]=m.tier;if(m.founder&&state.founders)state.founders[m.player]=1;if(net)net.join(m.player)}
+  else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player)}
+  else if(m.type==='msg'){if(net)net.msg(m.from,m.data)}
   else if(m.type==='chat'&&net)net.chat(m.from,m.text);
-  else if(m.type==='chat'){const c=$('#rc');if(c){const p=document.createElement('p');p.innerHTML='<b>'+esc(m.from)+':</b> '+esc(m.text);c.appendChild(p);c.scrollTop=c.scrollHeight}}
   else if(m.type==='kicked'){leave();toast(m.reason||'You were removed from the server.',8000);render()}
   else if(m.type==='cmd'){if(net&&net.cmd)net.cmd(m.cmd)}
   else if(m.type==='error'){toast(m.error);srvMsg(m.error)}};
@@ -212,7 +197,7 @@ function join(id){
 let tok=0;
 async function render(keep){
  const my=++tok,[r,a]=(location.hash.slice(1)||'home').split('/');
- clearInterval(poll);clearInterval(htmlPing);leave();if(r!=='friends')chatWith=null;
+ clearInterval(poll);leave();if(r!=='friends')chatWith=null;
  if(window.Workshop)Workshop.unmount();document.body.classList.toggle('ws',r==='workshop');
  document.querySelectorAll('.nav a').forEach(x=>x.classList.toggle('on',x.getAttribute('href')==='#'+r));
  $('#navUser').textContent=user?user.name:'Log in';$('#navUser').href=user?'#account':'#login';
@@ -232,7 +217,7 @@ function wire(){
  const on=(id,errId,fn)=>{const e=$(id);if(e)e.addEventListener('submit',async ev=>{ev.preventDefault();const er=$(errId);if(er)er.textContent='';try{await fn()}catch(x){if(er)er.textContent=x.message;else toast(x.message)}})};
  on('#su','#ee',async()=>{user=(await api('POST','signup',{name:$('#u1').value,password:$('#p1').value,born:$('#b1').value,agree:$('#ag').checked,parent:$('#pc').checked})).user;toast('Account created. Welcome, '+user.name+'!');go('home')});
  on('#li','#le',async()=>{user=(await api('POST','login',{name:$('#lu').value,password:$('#lp').value})).user;toast('Logged in');go('home')});
- on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,code:$('#gc').value,thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
+ on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const parts=await Workshop.buildMap($('#gm').value);const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,world:{parts,script:$('#gc').value},thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
  on('#af','#fe',async()=>{await api('POST','friends',{name:$('#fn').value});render()});
  on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
  const b1=$('#b1');if(b1)b1.addEventListener('input',()=>{const y=+b1.value,kid=b1.value.length===4&&y>1900&&new Date().getFullYear()-y<13;$('#pw').hidden=!kid;$('#pc').required=kid});

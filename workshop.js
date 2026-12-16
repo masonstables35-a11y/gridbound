@@ -535,7 +535,7 @@ function closest(c,l,out){ // closest point on the solid, in the part's own (unr
 }
 function stopPlay(silent){
  if(!PL)return;const H=PL;PL=null;H.dead=true;
- cancelAnimationFrame(H.raf);clearInterval(H.iv);clearInterval(H.bt);H.timers.forEach(clearTimeout);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
+ cancelAnimationFrame(H.raf);clearInterval(H.iv);clearInterval(H.bt);if(H.sb)H.sb.stop();H.timers.forEach(clearTimeout);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
  if(H.ro)H.ro.disconnect();try{H.r.dispose()}catch(e){}
  H.host.classList.remove('wsfull');document.documentElement.classList.remove('wsfs');
  if(document.fullscreenElement){try{document.exitFullscreen().catch(()=>{})}catch(e){}}
@@ -641,6 +641,34 @@ function nameTag(T,name,tier,founder){
  const s=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),transparent:true,depthTest:false}));
  s.scale.set(10,2*H/64,1);s.position.y=6.6+(H-64)/64;s.renderOrder=5;return s;
 }
+/* ---------- uploaded scripts: run in a locked-down hidden frame, never on the page itself ---------- */
+function boot(){
+ const ev={},parts=[],post=m=>parent.postMessage(m,'*'),emit=(n,...a)=>{for(const f of ev[n]||[])try{f(...a)}catch(x){post({c:'error',t:String(x.message||x)})}};
+ const gb={you:'',players:[],pos:{x:0,y:0,z:0},
+  part:p=>{if(parts.length<1000)parts.push(p)},on:(n,f)=>{(ev[n]=ev[n]||[]).push(f)},
+  text:t=>post({c:'text',t:String(t)}),toast:t=>post({c:'toast',t:String(t)}),
+  teleport:(x,y,z)=>post({c:'tp',v:[x,y,z]}),respawn:()=>post({c:'respawn'}),setSpawn:(x,y,z)=>post({c:'spawn',v:[x,y,z]}),
+  set:(name,o)=>post({c:'set',name,o}),send:d=>post({c:'send',d})};
+ addEventListener('message',e=>{if(e.source!==parent)return;const m=e.data||{};
+  if(m.pos)gb.pos=m.pos;if(m.players)gb.players=m.players;
+  if(m.c==='run'){gb.you=m.you||'';try{new Function('gb',m.src)(gb);emit('start');post({c:'done',parts})}catch(x){post({c:'error',t:String(x.message||x)})}}
+  else if(m.c==='tick')emit('tick',m.dt);else if(m.c==='ev')emit(m.n,...m.a)});
+ post({c:'ready'});
+}
+function sandbox(host,start,onMsg){
+ const f=el('iframe');f.setAttribute('sandbox','allow-scripts');f.style.display='none';
+ const h=e=>{if(e.source!==f.contentWindow)return;const m=e.data||{};if(m.c==='ready')f.contentWindow.postMessage(start,'*');else onMsg(m)};
+ window.addEventListener('message',h);
+ f.srcdoc='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\'"><script>('+boot+')()<\/script>';
+ host.appendChild(f);
+ return {post:m=>f.contentWindow&&f.contentWindow.postMessage(m,'*'),stop:()=>{window.removeEventListener('message',h);f.remove()}};
+}
+function buildMap(src){ // runs a map script once and returns the parts it made
+ return new Promise((ok,no)=>{let sb;const end=(err,parts)=>{clearTimeout(to);sb.stop();err?no(new Error(err)):ok(parts)};
+  const to=setTimeout(()=>end('The map script took too long.'),5000);
+  sb=sandbox(document.body,{c:'run',src},m=>{if(m.c==='error')end('Map script error: '+m.t);else if(m.c==='done')m.parts.length?end('',m.parts):end('The map script made no parts. Call gb.part({...}).')});
+ });
+}
 function play(host,world,opt){
  stopPlay();opt=opt||{};host.innerHTML='';
  const T=window.THREE;
@@ -727,12 +755,13 @@ function play(host,world,opt){
  };
  const onMsg=(from,d)=>{
   if(!d||typeof d!=='object')return;
+  if('gs' in d){emit('message',d.gs,from);return}
   const x=+d.x,y=+d.y,z=+d.z,rr=+d.r;if(!(isFinite(x)&&isFinite(y)&&isFinite(z)&&isFinite(rr)))return;
   let o=remotes.get(from);
   if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);g.add(nameTag(T,from,(net.tiers&&net.tiers[from])||'',!!(net.founders&&net.founders[from])));g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
   o.t=[clamp(x,-5000,5000),clamp(y,-1000,5000),clamp(z,-5000,5000)];o.r=rr;
  };
- const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true)};
+ const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true);emit('join',n)};
  const onLeave=n=>{names=names.filter(x=>x!==n);const o=remotes.get(n);if(o){clearBubble(o.g);sc.remove(o.g);remotes.delete(n)}};
 
  // chat (only on live servers): Enter opens the box, Enter sends, Esc cancels
@@ -799,8 +828,45 @@ function play(host,world,opt){
  H.ro=new ResizeObserver(resize);H.ro.observe(host);resize();
  cv.focus({preventScroll:true});
 
+ // gameplay script (uploaded games)
+ const items=[],touching=new Set();let script=null;
+ const emit=(n,...a)=>{if(script)script.post({c:'ev',n,a,players:names,pos:{x:pos.x,y:pos.y,z:pos.z}})};
+ const vec=v=>Array.isArray(v)&&v.length===3&&v.every(n=>isFinite(n))?v.map(n=>clamp(+n,-5000,5000)):null;
+ function runScript(){
+  const label=el('div','wsg-text');label.hidden=true;host.appendChild(label);
+  let sent=0,failed=false;
+  script=H.sb=sandbox(host,{c:'run',src:world.script,you:opt.you||'Guest',players:names},m=>{
+   const v=vec(m.v);
+   if(m.c==='text'){label.textContent=String(m.t).slice(0,200);label.hidden=!m.t}
+   else if(m.c==='toast')toast(String(m.t).slice(0,200));
+   else if(m.c==='error'){if(!failed){failed=true;toast('Game script error: '+String(m.t).slice(0,150))}}
+   else if(m.c==='tp'&&v){pos.set(...v);vy=0}
+   else if(m.c==='spawn'&&v)sp=v;
+   else if(m.c==='respawn')respawn();
+   else if(m.c==='send'&&net&&net.send){const t=performance.now();if(t-sent>90){sent=t;net.send({gs:m.d})}}
+   else if(m.c==='set'&&m.o)for(const it of items){
+    if(it.p.name!==m.name)continue;const o=m.o,p=it.p,at=vec(o.pos);
+    if(/^#[0-9a-f]{6}$/i.test(o.color))p.color=o.color;
+    if(isFinite(o.alpha))p.alpha=clamp(+o.alpha,0,1);
+    if(at)p.pos=at;
+    if(typeof o.collide==='boolean'){p.collide=o.collide;const i=cols.indexOf(it.col);if(o.collide&&i<0)cols.push(it.col);else if(!o.collide&&i>=0)cols.splice(i,1)}
+    paint(it.m,p);it.m.updateMatrixWorld(true);it.col.pos.copy(it.m.position);
+   }
+  });
+  let last=performance.now();const q=new T.Vector3();
+  H.timers.push(setInterval(()=>{
+   const now=performance.now(),dt=(now-last)/1000;last=now;
+   script.post({c:'tick',dt,players:names,pos:{x:pos.x,y:pos.y,z:pos.z}});
+   for(const it of items){
+    q.set(pos.x,pos.y+2.5,pos.z).sub(it.col.pos).applyQuaternion(it.col.inv);const s=it.p.size;
+    const hit=Math.abs(q.x)<=s[0]/2+1.2&&Math.abs(q.y)<=s[1]/2+2.7&&Math.abs(q.z)<=s[2]/2+1.2;
+    if(!hit)touching.delete(it);else if(!touching.has(it)){touching.add(it);emit('touch',{name:it.p.name,pos:it.p.pos})}
+   }
+  },100));
+ }
  function begin(){
   respawn();av.visible=true;started=true;hint.style.visibility='visible';
+  if(world.script)runScript();
   if(opt.gameId&&opt.you&&opt.you!=='Guest'){ // count time played for the leaderboard
    let lastAct=performance.now();const act=()=>{lastAct=performance.now()};for(const ev of ['keydown','pointerdown','pointermove'])lis(window,ev,act);
    const ping=()=>{if(document.hidden||performance.now()-lastAct>120000)return; // counts only while the tab is visible and you are doing something
@@ -843,7 +909,9 @@ function play(host,world,opt){
    for(const p of parts.slice(i,i+stepN)){
     const m=new T.Mesh(G[p.type]||G.block,new T.MeshStandardMaterial());m.rotation.order='YXZ';m.castShadow=m.receiveShadow=true;
     paint(m,p);m.updateMatrixWorld(true);sc.add(m);
-    if(p.collide!==false)cols.push({type:p.type,h:p.size.map(v=>v/2),pos:m.position.clone(),q:m.quaternion.clone(),inv:m.quaternion.clone().invert(),R:Math.hypot(p.size[0],p.size[1],p.size[2])/2});
+    const col={type:p.type,h:p.size.map(v=>v/2),pos:m.position.clone(),q:m.quaternion.clone(),inv:m.quaternion.clone().invert(),R:Math.hypot(p.size[0],p.size[1],p.size[2])/2};
+    items.push({p:Object.assign({},p),m,col});
+    if(p.collide!==false)cols.push(col);
     if(p.spawn&&!spawn)spawn=p;
    }
    const done=Math.min(parts.length,i+stepN);fill.style.width=(done/parts.length*100)+'%';cnt.textContent=done+' of '+parts.length+' parts';
@@ -930,7 +998,7 @@ async function openPublish(){
 }
 
 window.Workshop={
- mount,unmount,play,stopPlay,imageToThumb,
+ mount,unmount,play,stopPlay,imageToThumb,buildMap,
  /* the current game as plain data, ready for publishing in the next stage */
  getGame(){return S?JSON.parse(JSON.stringify(S.doc)):JSON.parse(localStorage.getItem(KEY)||'null')}
 };

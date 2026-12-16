@@ -136,7 +136,7 @@ function gameBanUser(actor,g,name,until,reason){
  kickEverywhere(t.name,'You were banned from this game '+banText(b),g.id);
  save();return null;
 }
-const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!(g.code||g.world),kind:g.world?'workshop':'html',thumb:!!g.thumb,tv:g.thumbAt||0});
+const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!g.world,kind:g.world?'workshop':'html',thumb:!!g.thumb,tv:g.thumbAt||0});
 const ckey=(a,b)=>[a.toLowerCase(),b.toLowerCase()].sort().join('|');
 const mutual=(u,n)=>{const o=db.users[n.toLowerCase()];return !!o&&u.friends.includes(o.name)&&o.friends.includes(u.name)};
 function body(req){return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>600000){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
@@ -156,7 +156,7 @@ function cleanWorld(w){
   pos:n3(p.pos,0,-5000,5000),size:n3(p.size,4,.1,2048),rot:n3(p.rot,0,-720,720),
   color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#a3a2a5',mat:WMATS.includes(p.mat)?p.mat:'Plastic',
   alpha:Math.min(1,Math.max(0,+p.alpha||0)),anchored:!!p.anchored,collide:p.collide!==false,spawn:!!p.spawn,group:String(p.group||'').slice(0,12)}));
- const out={v:1,parts};return JSON.stringify(out).length>250000?null:out;
+ const out={v:1,parts};if(w.script){if(String(w.script).length>50000)return null;out.script=String(w.script)}return JSON.stringify(out).length>250000?null:out;
 }
 
 async function api(req,res,p,url){
@@ -267,11 +267,10 @@ async function api(req,res,p,url){
  if(p==='games'&&M==='POST'){
   if(!u)return fail(res,401,'Log in first.');
   if(limited(ip,'gm',10,3600000))return fail(res,429,'You are publishing too fast. Try again later.');
-  const name=String(b.name||'').trim().slice(0,30),world=b.world?cleanWorld(b.world):null,code=world?'':String(b.code||'');
-  if(b.world&&!world)return fail(res,400,'That Workshop game is invalid or too large (250 KB max).');
+  const name=String(b.name||'').trim().slice(0,30),world=b.world?cleanWorld(b.world):null,code='';
+  if(!world)return fail(res,400,'That Workshop game is invalid or too large (250 KB max).');
   if(!name)return fail(res,400,'Give your game a name.');
-  if(code.length>200000)return fail(res,400,'Game code is too large (200 KB max).');
-  let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
+   let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
   const g={id:crypto.randomBytes(6).toString('hex'),name,by:u.name,genre:String(b.genre||'Adventure').slice(0,20),desc:String(b.desc||'').trim().slice(0,140)||'No description yet.',plays:0,code,world,reports:0,created:Date.now()};
   if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
   db.games.push(g);save();return send(res,200,{game:pub(g)});
@@ -316,7 +315,7 @@ async function api(req,res,p,url){
    if(M==='POST'){
     if(!u)return fail(res,401,'Log in to start a server.');
     if(getBan(g.bans,u.name))return fail(res,403,'You are banned from this game.');
-    if(!(g.code||g.world))return fail(res,400,'This game has no playable content yet.');
+    if(!g.world)return fail(res,400,'This game has no playable content yet.');
     if([...rooms.values()].filter(r=>r.host===u.name).length>=2)return fail(res,400,'You already have 2 servers running.');
     if(rooms.size>=500)return fail(res,503,'Too many servers are running. Try again soon.');
     const r={id:crypto.randomBytes(5).toString('hex'),gameId:g.id,host:u.name,max:8,clients:new Set(),empty:Date.now()};
@@ -326,7 +325,7 @@ async function api(req,res,p,url){
   if(!m[2]&&M==='GET'){
    const gb=u&&getBan(g.bans,u.name);
    if(gb)return send(res,200,{game:Object.assign(pub(g),{playable:false,banned:{until:gb.until,reason:gb.reason}})}); // banned players never receive the game's code or world
-   return send(res,200,{game:Object.assign(pub(g),{code:g.code,world:g.world,mine:!!u&&u.name===g.by,canManage:canManageGame(u,g)})});
+   return send(res,200,{game:Object.assign(pub(g),{world:g.world,mine:!!u&&u.name===g.by,canManage:canManageGame(u,g)})});
   }
   if(m[2]==='play'&&M==='POST'){if(u&&getBan(g.bans,u.name))return fail(res,403,'You are banned from this game.');g.plays++;save();return send(res,200,{plays:g.plays})}
   if(m[2]==='report'&&M==='POST'){
