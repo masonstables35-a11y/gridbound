@@ -647,7 +647,7 @@ function boot(){
  const gb={you:'',players:[],pos:{x:0,y:0,z:0},
   part:p=>{if(parts.length<1000)parts.push(p)},on:(n,f)=>{(ev[n]=ev[n]||[]).push(f)},
   text:t=>post({c:'text',t:String(t)}),toast:t=>post({c:'toast',t:String(t)}),
-  teleport:(x,y,z)=>post({c:'tp',v:[x,y,z]}),respawn:()=>post({c:'respawn'}),setSpawn:(x,y,z)=>post({c:'spawn',v:[x,y,z]}),
+  teleport:(x,y,z)=>post({c:'tp',v:[x,y,z]}),respawn:()=>post({c:'respawn'}),effect:n=>post({c:'fx',n}),add:p=>post({c:'add',p}),remove:name=>post({c:'remove',name}),ui:(id,t)=>post({c:'ui',id,t:String(t)}),kill:t=>post({c:'kill',t:String(t||'')}),setSpawn:(x,y,z)=>post({c:'spawn',v:[x,y,z]}),
   set:(name,o)=>post({c:'set',name,o}),send:d=>post({c:'send',d})};
  addEventListener('message',e=>{if(e.source!==parent)return;const m=e.data||{};
   if(m.pos)gb.pos=m.pos;if(m.players)gb.players=m.players;
@@ -832,10 +832,60 @@ function play(host,world,opt){
  const items=[],touching=new Set();let script=null;
  const emit=(n,...a)=>{if(script)script.post({c:'ev',n,a,players:names,pos:{x:pos.x,y:pos.y,z:pos.z}})};
  const vec=v=>Array.isArray(v)&&v.length===3&&v.every(n=>isFinite(n))?v.map(n=>clamp(+n,-5000,5000)):null;
+ // injuries: 1 shaky legs, 2 broken leg and limp, 3 ragdoll with cartoon blood
+ function injure(l){
+  if(H.fx||![1,2,3].includes(l))return;
+  const fx=H.fx={l,t:0,extra:[],save:av.children.map(c=>({c,p:c.position.clone(),r:c.rotation.clone()}))};
+  if(l===3){
+   const mat=new T.MeshBasicMaterial({color:0xc4121a}),add=(geo,v)=>{const m=new T.Mesh(geo,mat);m.position.set(0,v?2.5:.05,0);av.add(m);fx.extra.push({m,v})};
+   add(new T.CylinderGeometry(2.4,2.4,.05,20));
+   for(let i=0;i<30;i++)add(new T.BoxGeometry(.25,.25,.25),[(Math.random()-.5)*12,Math.random()*9,(Math.random()-.5)*12]);
+   fx.bits=fx.save.map(s=>({c:s.c,v:[(Math.random()-.5)*5,3,(Math.random()-.5)*5],s:(Math.random()<.5?-1:1)*1.57}));
+  }
+ }
+ function animateInjury(dt){
+  const fx=H.fx;if(!fx)return;fx.t+=dt;const legs=av.children.filter(c=>c.isGroup);
+  if(fx.l===1){const s=Math.sin(fx.t*45)*.22*Math.max(0,1-fx.t/1.5);legs[0].rotation.z=s;legs[1].rotation.z=-s}
+  else if(fx.l===2){legs[0].rotation.z=-.7;legs[0].rotation.x=.5;av.rotation.z=Math.sin(fx.t*7)*.12-.1}
+  else{
+   for(const b of fx.bits){const p=b.c.position;b.v[1]-=20*dt;p.x+=b.v[0]*dt;p.y+=b.v[1]*dt;p.z+=b.v[2]*dt;if(p.y<.5){p.y=.5;b.v=[0,0,0]}b.c.rotation.z+=(b.s-b.c.rotation.z)*Math.min(1,dt*6)}
+   for(const e of fx.extra)if(e.v){const p=e.m.position;e.v[1]-=25*dt;p.x+=e.v[0]*dt;p.y+=e.v[1]*dt;p.z+=e.v[2]*dt;if(p.y<.1){p.y=.1;e.v=[0,0,0]}}
+  }
+  if(fx.t>[0,1.5,6,4][fx.l]){
+   for(const s of fx.save){s.c.position.copy(s.p);s.c.rotation.copy(s.r)}
+   for(const e of fx.extra)av.remove(e.m);
+   av.rotation.z=0;H.fx=null;if(fx.l===3)respawn();
+  }
+ }
+ let ui=null;
+ function addPart(o){
+  const p={name:String(o.name||'Part').slice(0,40),type:G[o.type]?o.type:'block',pos:vec(o.pos)||[0,0,0],size:(vec(o.size)||[4,2,4]).map(n=>clamp(n,.1,500)),rot:vec(o.rot)||[0,0,0],
+   color:/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#a3a2a5',mat:MATS[o.mat]?o.mat:'Plastic',alpha:clamp(+o.alpha||0,0,1),collide:o.collide!==false};
+  const m=new T.Mesh(G[p.type],new T.MeshStandardMaterial());m.rotation.order='YXZ';m.castShadow=m.receiveShadow=true;paint(m,p);m.updateMatrixWorld(true);sc.add(m);
+  const col={type:p.type,h:p.size.map(n=>n/2),pos:m.position.clone(),q:m.quaternion.clone(),inv:m.quaternion.clone().invert(),R:Math.hypot(...p.size)/2};
+  items.push({p,m,col});if(p.collide)cols.push(col);
+ }
+ // game HUD: the creator's HTML + CSS, cleaned and boxed inside the game view
+ function buildUi(){
+  const box=el('div','wsg-ui'),inner=el('div');host.appendChild(box);box.appendChild(inner);
+  ui=inner.attachShadow({mode:'open'});
+  const safeCss=c=>/url\s*\(|@import|image-set|\\/i.test(c)?'':c;
+  const ok=/^(div|span|p|h1|h2|h3|b|i|em|strong|br|button|ul|ol|li|table|tbody|tr|th|td)$/;
+  const copy=(from,to)=>{for(const n of from.childNodes){
+   if(n.nodeType===3)to.append(n.textContent);
+   else if(n.nodeType===1&&ok.test(n.localName)){const c=document.createElement(n.localName);
+    for(const k of ['id','class','data-id','style'])if(n.hasAttribute(k))c.setAttribute(k,k==='style'?safeCss(n.getAttribute(k)):n.getAttribute(k));
+    to.append(c);copy(n,c)}
+  }};
+  const st=document.createElement('style');st.textContent='button{pointer-events:auto;cursor:pointer}'+safeCss(String(world.css||''));ui.append(st);
+  copy(new DOMParser().parseFromString(String(world.html||''),'text/html').body,ui);
+  ui.addEventListener('click',e=>{const b=e.target.closest('button');if(b){emit('click',b.dataset.id||b.id);cv.focus({preventScroll:true})}});
+ }
  function runScript(){
+  if(world.html)buildUi();
   const label=el('div','wsg-text');label.hidden=true;host.appendChild(label);
   let sent=0,failed=false;
-  script=H.sb=sandbox(host,{c:'run',src:world.script,you:opt.you||'Guest',players:names},m=>{
+  script=H.sb=sandbox(host,{c:'run',src:world.script||'',you:opt.you||'Guest',players:names},m=>{
    const v=vec(m.v);
    if(m.c==='text'){label.textContent=String(m.t).slice(0,200);label.hidden=!m.t}
    else if(m.c==='toast')toast(String(m.t).slice(0,200));
@@ -843,14 +893,27 @@ function play(host,world,opt){
    else if(m.c==='tp'&&v){pos.set(...v);vy=0}
    else if(m.c==='spawn'&&v)sp=v;
    else if(m.c==='respawn')respawn();
+   else if(m.c==='add'&&m.p&&items.length<1500)addPart(m.p);
+   else if(m.c==='remove')for(let i=items.length;i--;){const it=items[i];if(it.p.name!==m.name)continue;sc.remove(it.m);it.m.material.dispose();const j=cols.indexOf(it.col);if(j>=0)cols.splice(j,1);items.splice(i,1)}
+   else if(m.c==='ui'&&ui){const n=ui.getElementById(String(m.id));if(n)n.textContent=String(m.t).slice(0,500)}
+   else if(m.c==='fx'&&!H.killed)injure(+m.n);
+   else if(m.c==='kill'&&!H.killed){ // the character bursts apart, then the player is removed
+    H.killed=true;const why=String(m.t||'You were eliminated.').slice(0,150),bits=av.children.map(c=>({c,v:[(Math.random()-.5)*.9,Math.random()*.7+.2,(Math.random()-.5)*.9]}));
+    H.timers.push(setInterval(()=>{for(const b of bits){b.c.position.x+=b.v[0];b.c.position.y+=b.v[1];b.c.position.z+=b.v[2];b.v[1]-=.05;b.c.rotation.x+=.3;b.c.rotation.z+=.2}},33));
+    H.timers.push(setTimeout(()=>{stopPlay(true);window.dispatchEvent(new CustomEvent('gb:kicked',{detail:why}))},1500));
+   }
    else if(m.c==='send'&&net&&net.send){const t=performance.now();if(t-sent>90){sent=t;net.send({gs:m.d})}}
    else if(m.c==='set'&&m.o)for(const it of items){
     if(it.p.name!==m.name)continue;const o=m.o,p=it.p,at=vec(o.pos);
+    const sz=vec(o.size),rot=vec(o.rot);
+    if(sz){p.size=sz.map(n=>clamp(n,.1,500));it.col.h=p.size.map(n=>n/2);it.col.R=Math.hypot(...it.col.h)}
+    if(rot)p.rot=rot;
+    if(at&&Object.keys(o).length===1){p.pos=at;it.m.position.set(...at);it.col.pos.set(...at);it.m.updateMatrixWorld(true);continue} // moving only: cheap
     if(/^#[0-9a-f]{6}$/i.test(o.color))p.color=o.color;
     if(isFinite(o.alpha))p.alpha=clamp(+o.alpha,0,1);
     if(at)p.pos=at;
     if(typeof o.collide==='boolean'){p.collide=o.collide;const i=cols.indexOf(it.col);if(o.collide&&i<0)cols.push(it.col);else if(!o.collide&&i>=0)cols.splice(i,1)}
-    paint(it.m,p);it.m.updateMatrixWorld(true);it.col.pos.copy(it.m.position);
+    paint(it.m,p);it.m.updateMatrixWorld(true);it.col.pos.copy(it.m.position);it.col.q.copy(it.m.quaternion);it.col.inv.copy(it.m.quaternion).invert();
    }
   });
   let last=performance.now();const q=new T.Vector3();
@@ -862,11 +925,11 @@ function play(host,world,opt){
     const hit=Math.abs(q.x)<=s[0]/2+1.2&&Math.abs(q.y)<=s[1]/2+2.7&&Math.abs(q.z)<=s[2]/2+1.2;
     if(!hit)touching.delete(it);else if(!touching.has(it)){touching.add(it);emit('touch',{name:it.p.name,pos:it.p.pos})}
    }
-  },100));
+  },50));
  }
  function begin(){
   respawn();av.visible=true;started=true;hint.style.visibility='visible';
-  if(world.script)runScript();
+  if(world.script||world.html)runScript();
   if(opt.gameId&&opt.you&&opt.you!=='Guest'){ // count time played for the leaderboard
    let lastAct=performance.now();const act=()=>{lastAct=performance.now()};for(const ev of ['keydown','pointerdown','pointermove'])lis(window,ev,act);
    const ping=()=>{if(document.hidden||performance.now()-lastAct>120000)return; // counts only while the tab is visible and you are doing something
@@ -876,9 +939,10 @@ function play(host,world,opt){
   let last=performance.now(),acc=0,apx=pos.x,apz=pos.z;
   const loop=now=>{
    H.raf=requestAnimationFrame(loop);const fdt=Math.min(.1,(now-last)/1000);acc+=fdt;last=now;
-   let n=0;while(acc>=STEP&&n<6){step(STEP);acc-=STEP;n++}if(n===6)acc=0;
+   let n=0;while(acc>=STEP&&n<6){if(!H.killed&&!(H.fx&&H.fx.l===3)){const ox=pos.x,oz=pos.z;step(STEP);if(H.fx&&H.fx.l===2){pos.x=ox+(pos.x-ox)*.4;pos.z=oz+(pos.z-oz)*.4}}acc-=STEP;n++}if(n===6)acc=0;
    av.position.copy(pos);let da=face-av.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));av.rotation.y+=da*.25;
-   animateAvatar(av,fdt,Math.hypot(pos.x-apx,pos.z-apz)/Math.max(fdt,.001)>2,grounded);apx=pos.x;apz=pos.z;
+   if(!H.killed&&!(H.fx&&H.fx.l===3))animateAvatar(av,fdt,Math.hypot(pos.x-apx,pos.z-apz)/Math.max(fdt,.001)>2,grounded);apx=pos.x;apz=pos.z;
+   animateInjury(fdt);
    if(net){
     netAcc+=1/60;if(netAcc>=1/15){netAcc=0;sendState()}
     const nowT=performance.now();for(const [g,b] of [...bubs]){const left=b.exp-nowT;if(left<=0)clearBubble(g);else if(left<600)b.s.material.opacity=left/600}

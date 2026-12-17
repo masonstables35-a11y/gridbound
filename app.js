@@ -88,8 +88,12 @@ async create(){
  <label for="gg">Genre</label><select id="gg"><option>Adventure</option><option>Action</option><option>Racing</option><option>Puzzle</option><option>Simulation</option><option>Social</option></select>
  <label for="gt">Thumbnail (optional image from your computer)</label><input type="file" id="gt" accept="image/*">
  <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140"></textarea>
- <label for="gm">Map script</label><textarea id="gm" rows="8" required placeholder="gb.part({name:'Floor',pos:[0,-1,0],size:[100,2,100],color:'#4f9d3a'});"></textarea>
- <label for="gc">Gameplay script (optional)</label><textarea id="gc" rows="8" placeholder="gb.on('touch', part => { if (part.name === 'Goal') gb.toast('You win!'); });"></textarea>
+ <label class="drop" for="gf">Drop your HTML, JS and CSS files here, or click to choose<input id="gf" type="file" multiple accept=".html,.js,.css"></label>
+ <p class="note">A .js file with "map" in its name is the map script. Other .js files are gameplay. HTML and CSS make the on-screen HUD.</p>
+ <label for="gm">Map script</label><textarea id="gm" rows="6" required></textarea>
+ <label for="gc">Gameplay script</label><textarea id="gc" rows="6" ></textarea>
+ <label for="gh">HUD (HTML)</label><textarea id="gh" rows="6" ></textarea>
+ <label for="gs">HUD style (CSS)</label><textarea id="gs" rows="6" ></textarea>
  <p class="err" id="ce"></p><button class="btn green">Publish game</button></form>`)+
  panel('Your games',mine.length?grid(mine):none('You have not published a game yet.'))},
 async workshop(){return panel('Workshop','<div id="ws-host"></div>')},
@@ -217,7 +221,7 @@ function wire(){
  const on=(id,errId,fn)=>{const e=$(id);if(e)e.addEventListener('submit',async ev=>{ev.preventDefault();const er=$(errId);if(er)er.textContent='';try{await fn()}catch(x){if(er)er.textContent=x.message;else toast(x.message)}})};
  on('#su','#ee',async()=>{user=(await api('POST','signup',{name:$('#u1').value,password:$('#p1').value,born:$('#b1').value,agree:$('#ag').checked,parent:$('#pc').checked})).user;toast('Account created. Welcome, '+user.name+'!');go('home')});
  on('#li','#le',async()=>{user=(await api('POST','login',{name:$('#lu').value,password:$('#lp').value})).user;toast('Logged in');go('home')});
- on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const parts=await Workshop.buildMap($('#gm').value);const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,world:{parts,script:$('#gc').value},thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
+ on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const parts=await Workshop.buildMap($('#gm').value);const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,world:{parts,script:$('#gc').value,html:$('#gh').value,css:$('#gs').value},thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
  on('#af','#fe',async()=>{await api('POST','friends',{name:$('#fn').value});render()});
  on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
  const b1=$('#b1');if(b1)b1.addEventListener('input',()=>{const y=+b1.value,kid=b1.value.length===4&&y>1900&&new Date().getFullYear()-y<13;$('#pw').hidden=!kid;$('#pc').required=kid});
@@ -270,7 +274,25 @@ async function tickStats(){ // keeps the counters and news live; also tells the 
   if(user&&!s.signedIn){user=null;toast('You were logged out. If you were banned, log in to see why.',6000);render()}
  }catch(e){}
 }
+window.addEventListener('gb:kicked',e=>{leave();toast(e.detail,6000);render()});
 window.addEventListener('gb:keyz',e=>{const d=e.detail||{};if(user)user.keyz=d.keyz;toast('Daily reward: +'+d.earned+' Keyz!',5000)});
 setInterval(tickStats,8000);
 api('GET','me').then(r=>{user=r.user;if(r.banned)toast('This account is banned '+untilTxt(r.banned)+(r.banned.reason?'. Reason: '+r.banned.reason:''),9000)}).catch(()=>{}).then(()=>render());
 })();
+// Create page: sort dropped files into the four boxes (nothing is executed here)
+async function takeFiles(list){
+ const got={gm:[],gc:[],gh:[],gs:[]};
+ for(const f of list){
+  const n=f.name.toLowerCase(),t=await f.text();
+  if(n.endsWith('.css'))got.gs.push(t);
+  else if(n.endsWith('.html'))got.gh.push(t);
+  else if(n.endsWith('.js'))got[n.includes('map')?'gm':'gc'].push(t);
+  else toast('Skipped '+f.name+': only HTML, JS and CSS files work.');
+ }
+ for(const id in got)if(got[id].length)$('#'+id).value=got[id].join('\n');
+}
+document.addEventListener('change',e=>{if(e.target.id==='gf')takeFiles([...e.target.files])});
+for(const type of ['dragover','drop'])document.addEventListener(type,e=>{
+ if(!$('#gf')||!e.dataTransfer.types.includes('Files'))return;
+ e.preventDefault();if(type==='drop')takeFiles([...e.dataTransfer.files]);
+});

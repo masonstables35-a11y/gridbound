@@ -156,7 +156,7 @@ function cleanWorld(w){
   pos:n3(p.pos,0,-5000,5000),size:n3(p.size,4,.1,2048),rot:n3(p.rot,0,-720,720),
   color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#a3a2a5',mat:WMATS.includes(p.mat)?p.mat:'Plastic',
   alpha:Math.min(1,Math.max(0,+p.alpha||0)),anchored:!!p.anchored,collide:p.collide!==false,spawn:!!p.spawn,group:String(p.group||'').slice(0,12)}));
- const out={v:1,parts};if(w.script){if(String(w.script).length>50000)return null;out.script=String(w.script)}return JSON.stringify(out).length>250000?null:out;
+ const out={v:1,parts};if(w.script){if(String(w.script).length>50000)return null;out.script=String(w.script)}for(const k of ['html','css'])if(w[k]){if(String(w[k]).length>20000)return null;out[k]=String(w[k])}return JSON.stringify(out).length>250000?null:out;
 }
 
 async function api(req,res,p,url){
