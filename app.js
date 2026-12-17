@@ -89,7 +89,6 @@ async create(){
  <label for="gt">Thumbnail (optional image from your computer)</label><input type="file" id="gt" accept="image/*">
  <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140"></textarea>
  <label class="drop" for="gf">Drop your HTML, JS and CSS files here, or click to choose<input id="gf" type="file" multiple accept=".html,.js,.css"></label>
- <p class="note">A .js file with "map" in its name is the map script. Other .js files are gameplay. HTML and CSS make the on-screen HUD.</p>
  <label for="gm">Map script</label><textarea id="gm" rows="6" required></textarea>
  <label for="gc">Gameplay script</label><textarea id="gc" rows="6" ></textarea>
  <label for="gh">HUD (HTML)</label><textarea id="gh" rows="6" ></textarea>
