@@ -97,8 +97,12 @@ input[type=text],input[type=email],input[type=password],textarea,select{width:10
 .linkbtn{border:0;background:none;padding:0;font:inherit;color:var(--navy2);cursor:pointer;text-decoration:underline}
 .linkbtn:hover{color:var(--navy)}
 .createlead{margin:0 0 10px;font-size:16px}
-.altscripts>summary{cursor:pointer;padding:10px 14px;font-weight:bold;color:var(--ink);list-style:none}
+.altscripts>summary{cursor:pointer;padding:12px 14px;font-weight:bold;font-size:17px;color:var(--ink);list-style:none}
 .altscripts>summary::-webkit-details-marker{display:none}
 .altscripts>summary::before{content:"\25B8  "}
 .altscripts[open]>summary::before{content:"\25BE  "}
 .altscripts[open]>summary{background:#fff;border-bottom:1px solid var(--line)}
+.openws{text-align:center;padding:8px 0 4px}
+.bubble{display:inline-block;text-decoration:none;color:#fff;font:900 clamp(26px,6vw,42px) "Arial Black",Impact,sans-serif;padding:22px 56px;border-radius:60px;background:radial-gradient(ellipse at 35% 20%,#9cf07c,var(--green) 55%,#1c7a06);box-shadow:0 0 0 5px #1f8a08,0 8px 16px rgba(0,0,0,.3);text-shadow:0 3px 3px rgba(0,0,0,.45);transition:transform .12s}
+.bubble:hover{filter:brightness(1.1);transform:scale(1.04)}.bubble:active{transform:translateY(3px)}
+@media (prefers-reduced-motion:reduce){.bubble{transition:none}}

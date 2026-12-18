@@ -117,8 +117,8 @@ async game(id){
 async create(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
- return panel('Build your game',`<p class="createlead">No coding needed! Place parts, drop in premade structures, press <b>Play</b> to try it out, then <b>Publish</b> when you are happy. Your work saves by itself on this computer.</p><div id="ws-host"></div>`)+
- `<details class="panel altscripts"><summary>Alternatively, use scripts</summary><div class="body"><p class="note" style="margin:0 0 6px">Already write code? Paste or drop your map, gameplay, HUD and CSS here instead of using the Workshop.</p><form class="form" id="cf"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required>
+ return panel('Build your game',`<div class="openws"><a class="bubble" href="#workshop">Open Workshop</a><p class="createlead">No coding needed! Place parts, drop in premade structures, press <b>Play</b> to try it out, then <b>Publish</b> when you are happy.</p></div>`)+
+ `<details class="panel altscripts"><summary>Alternatively, use scripts to build your game</summary><div class="body"><p class="note" style="margin:0 0 6px">Already write code? Paste or drop your map, gameplay, HUD and CSS here instead of using the Workshop.</p><form class="form" id="cf"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required>
  <label for="gg">Genre</label><select id="gg"><option>Adventure</option><option>Action</option><option>Racing</option><option>Puzzle</option><option>Simulation</option><option>Social</option></select>
  <label for="gt">Thumbnail (optional image from your computer)</label><input type="file" id="gt" accept="image/*">
  <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140"></textarea>
@@ -251,13 +251,13 @@ let tok=0;
 async function render(keep){
  const my=++tok,[r,a]=(location.hash.slice(1)||'home').split('/');
  clearInterval(poll);leave();if(r!=='friends')chatWith=null;
- if(window.Workshop)Workshop.unmount();document.body.classList.toggle('ws',r==='workshop'||r==='create');
+ if(window.Workshop)Workshop.unmount();document.body.classList.toggle('ws',r==='workshop');
  document.querySelectorAll('.nav a').forEach(x=>x.classList.toggle('on',x.getAttribute('href')==='#'+r));
  $('#navUser').textContent=user?user.name:'Log in';$('#navUser').href=user?'#account':'#login';
  let h;try{h=await (R[r]||R.home)(a)}catch(e){h=panel('Something went wrong',none(esc(e.message)+' Check your connection and refresh the page.'))}
  if(my!==tok)return;
  const y=window.scrollY;view.innerHTML=h;wire();window.scrollTo(0,keep?y:0);
- if((r==='workshop'||r==='create')&&window.Workshop&&$('#ws-host'))Workshop.mount($('#ws-host'));
+ if(r==='workshop'&&window.Workshop)Workshop.mount($('#ws-host'));
  if(chatWith){loadChat();poll=setInterval(loadChat,3000)}
  if(r==='game'&&cur)poll=setInterval(refreshServers,5000);
 }
