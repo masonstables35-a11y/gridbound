@@ -224,6 +224,10 @@ async function api(req,res,p,url){
    const bans=Object.values(db.bans).filter(x=>getBan(db.bans,x.name)).sort((a,c)=>c.at-a.at),rs=db.reports.slice().reverse();
    return send(res,200,{open:rs.filter(r=>r.status==='open').slice(0,100),closed:rs.filter(r=>r.status!=='open').slice(0,20),bans,mods:db.mods.map(n=>db.users[n]?db.users[n].name:n),log:db.modlog.slice(-40).reverse()});
   }
+  if(p==='admin/players'&&M==='GET'){ // every registered username, for the Players tab. Only public-ish fields: never passwords, salts or birth years.
+   const players=Object.values(db.users).sort((a,c)=>a.id-c.id).map(x=>({name:x.name,id:x.id,joined:x.created,role:isOwner(x)?'Owner':isMod(x)?'Moderator':'',banned:!!getBan(db.bans,x.name)}));
+   return send(res,200,{players,total:players.length},{'Cache-Control':'no-store'});
+  }
   if(p==='admin/ban'&&M==='POST'){
    const until=parseDur(b.duration);if(until===null)return fail(res,400,'Choose how long the ban lasts.');
    const er=siteBanUser(u,b.name,until,b.reason);if(er)return fail(res,400,er);return send(res,200,{ok:1});
