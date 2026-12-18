@@ -4,7 +4,7 @@ const PORT=process.env.PORT||3000, DIR=process.env.DATA_DIR||process.env.RAILWAY
 try{fs.mkdirSync(path.join(DIR,'thumbs'),{recursive:true})}catch(e){}
 if(DIR===__dirname&&process.env.RAILWAY_ENVIRONMENT_NAME)console.warn('WARNING: no volume attached. Accounts and games will be erased on every deploy. Add a Railway volume (see README) to keep them.');
 else console.log('Saving data to '+FILE);
-let db={users:{},sessions:{},games:[],chats:{},reports:[],bans:{},mods:[],modlog:[],news:{text:'',at:0},nextId:1};
+let db={users:{},sessions:{},games:[],chats:{},gchat:[],reports:[],bans:{},mods:[],modlog:[],news:{text:'',at:0},nextId:1};
 try{db=Object.assign(db,JSON.parse(fs.readFileSync(FILE,'utf8')))}catch(e){}
 let t=null;const save=()=>{clearTimeout(t);t=setTimeout(()=>{try{fs.writeFileSync(FILE+'.tmp',JSON.stringify(db));fs.renameSync(FILE+'.tmp',FILE)}catch(e){console.error('save failed',e)}},300)};
 // ---- Account IDs: every account gets the next number in order (1, 2, 3 ...). Existing accounts are numbered by sign-up date. ----
@@ -171,6 +171,7 @@ async function api(req,res,p,url){
   if(!/^[A-Za-z0-9_]{3,20}$/.test(n))return fail(res,400,'Username must be 3-20 letters, numbers or underscores.');
   const ln=n.toLowerCase(),norm=ln.replace(/_/g,'').replace(/0/g,'o').replace(/[1!]/g,'i').replace(/3/g,'e');
   if(ln!==OWNER&&(norm.includes('gridbound')||/^(admin|administrator|moderator|staff|support|system|server|official)$/.test(ln)))return fail(res,400,'That username is reserved. Choose another.');
+  if(ln==='automod')return fail(res,400,'That username is not allowed. Choose another.');
   if(ln!==OWNER&&filterChat(n,true)!==n)return fail(res,400,'That username is not allowed. Choose another.');
   if(db.users[ln])return fail(res,400,'That username is taken. Choose another.');
   if(pw.length<8)return fail(res,400,'Password needs at least 8 characters.');
@@ -223,6 +224,31 @@ async function api(req,res,p,url){
   if(p==='admin/overview'&&M==='GET'){
    const bans=Object.values(db.bans).filter(x=>getBan(db.bans,x.name)).sort((a,c)=>c.at-a.at),rs=db.reports.slice().reverse();
    return send(res,200,{open:rs.filter(r=>r.status==='open').slice(0,100),closed:rs.filter(r=>r.status!=='open').slice(0,20),bans,mods:db.mods.map(n=>db.users[n]?db.users[n].name:n),log:db.modlog.slice(-40).reverse()});
+  }
+  { const pm=p.match(/^admin\/player\/(\w+)(\/messages)?$/); // everything about one player (staff). Private DMs: owner only, and every look is written to the mod log.
+   if(pm&&M==='GET'){
+    const t=db.users[pm[1].toLowerCase()];if(!t)return fail(res,404,'No player with that username.');
+    const k=t.name.toLowerCase();
+    if(pm[2]){
+     if(!isOwner(u))return fail(res,403,'Only the owner can read private messages.');
+     const chats=Object.keys(db.chats||{}).filter(x=>x.split('|').includes(k)).map(x=>{const l=db.chats[x]||[];return{with:x.split('|').find(n=>n!==k)||k,count:l.length,last:l.length?l[l.length-1].at:0,messages:l.slice(-30)}}).sort((a,c)=>c.last-a.last).slice(0,25);
+     logMod(u.name,'Read private messages',t.name,chats.length+' conversation(s)');save();
+     return send(res,200,{chats},{'Cache-Control':'no-store'});
+    }
+    const kz=t.kz&&t.kz.day===utcDay()?t.kz:null,ban=getBan(db.bans,t.name),ls=online.get(k)||0;
+    const played=db.games.map(g=>{const e=g.board&&g.board[k];return e?{id:g.id,name:g.name,by:g.by,secs:Math.round(e.secs||0),last:e.last||0}:null}).filter(Boolean).sort((a,c)=>c.last-a.last).slice(0,60);
+    const reports=db.reports.filter(r=>String(r.type==='game'?r.owner:r.target).toLowerCase()===k).slice(-15).reverse().map(r=>({type:r.type,about:r.type==='game'?r.target:'',by:r.by,reason:r.reason,details:r.details,status:r.status,at:r.at}));
+    const history=db.modlog.filter(l=>String(l.target).toLowerCase()===k).slice(-30).reverse();
+    return send(res,200,{player:{name:t.name,id:t.id,joined:t.created,born:t.born,kid:isKid(t),role:isOwner(t)?'Owner':isMod(t)?'Moderator':'',online:Date.now()-ls<30000,lastSeen:ls,
+     keyz:t.keyz||0,tier:t.keystone||'',tierAt:t.keystoneAt||0,daily:keyzDaily(t),today:{games:kz?Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length:0,need:KEYZ_GAMES,paid:!!(kz&&kz.paid)},
+     friends:t.friends||[],ban:ban?{reason:ban.reason||'',until:ban.until||0,by:ban.by||''}:null,
+     created:db.games.filter(g=>g.by===t.name).map(g=>({id:g.id,name:g.name,plays:g.plays||0})),
+     played,reports,history,chat:(db.gchat||[]).filter(x=>x.from.toLowerCase()===k).slice(-100).reverse()}},{'Cache-Control':'no-store'});
+   }
+  }
+  if(p==='admin/automod/scan'&&M==='POST'){ // check every game that the bot has not looked at yet (b.all rechecks all of them)
+   let scanned=0,filed=0;for(const g of db.games){if(!b.all&&g.am!==undefined)continue;scanned++;filed+=autoModScan(g)}
+   save();return send(res,200,{scanned,filed});
   }
   if(p==='admin/players'&&M==='GET'){ // every registered username, for the Players tab. Only public-ish fields: never passwords, salts or birth years.
    const players=Object.values(db.users).sort((a,c)=>a.id-c.id).map(x=>({name:x.name,id:x.id,joined:x.created,role:isOwner(x)?'Owner':isMod(x)?'Moderator':'',banned:!!getBan(db.bans,x.name)}));
@@ -277,7 +303,7 @@ async function api(req,res,p,url){
    let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
   const g={id:crypto.randomBytes(6).toString('hex'),name,by:u.name,genre:String(b.genre||'Adventure').slice(0,20),desc:String(b.desc||'').trim().slice(0,140)||'No description yet.',plays:0,code,world,reports:0,created:Date.now()};
   if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
-  db.games.push(g);save();return send(res,200,{game:pub(g)});
+  db.games.push(g);autoModScan(g);save();return send(res,200,{game:pub(g)});
  }
  let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard|thumb|bans|edit)(?:\/(\w+))?)?$/);
  if(m){
@@ -297,7 +323,7 @@ async function api(req,res,p,url){
    if(!u||u.name!==g.by)return fail(res,403,'Only the creator can change the thumbnail.');
    const tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.');
    try{fs.writeFileSync(thumbPath(g.id),tb)}catch(e){return fail(res,500,'Could not save the thumbnail.')}
-   g.thumb=true;g.thumbAt=Date.now();save();return send(res,200,{ok:1});
+   g.thumb=true;g.thumbAt=Date.now();autoModScan(g);save();return send(res,200,{ok:1});
   }
   if(m[2]==='edit'&&M==='POST'){ // the creator changes their own published game. Plays, leaderboard and game bans are kept.
    if(!u||u.name!==g.by)return fail(res,403,'Only the creator can edit this game.');
@@ -309,7 +335,7 @@ async function api(req,res,p,url){
    let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
    g.name=name;g.genre=String(b.genre||g.genre||'Adventure').slice(0,20);g.desc=String(b.desc||'').trim().slice(0,140)||'No description yet.';g.world=world;g.edited=Date.now();
    if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
-   save();return send(res,200,{game:pub(g)});
+   autoModScan(g);save();return send(res,200,{game:pub(g)});
   }
   if(m[2]==='leaderboard'&&M==='GET'){
    const l=Object.values(g.board||{}).sort((a,c)=>c.secs-a.secs).slice(0,10).map(x=>({name:x.name,secs:Math.round(x.secs)}));
@@ -387,6 +413,56 @@ function startSession(req,res,name){
 
 // ---- Multiplayer: rooms + a small built-in WebSocket implementation (no packages needed) ----
 const rooms=new Map(); // id -> {id,gameId,host,max,clients:Set,empty}
+// ---- AutoMod bot: reads new and edited games and in-game chat, and files reports for staff to act on. It never bans, hides or deletes anything by itself. ----
+const AM_BRANDS=/\b(roblox|minecraft|mojang|fortnite|among\s*us|pok[eé]mon|pikachu|nintendo|super\s*mario|mario\s*kart|zelda|sonic\s+the\s+hedgehog|disney|marvel|pixar|spongebob|hello\s*kitty|legos?|five\s+nights\s+at\s+freddy'?s|fnaf|poppy\s+playtime|call\s+of\s+duty|grand\s+theft\s+auto|gta|geometry\s+dash|subway\s+surfers|temple\s+run|angry\s+birds|clash\s+royale|brawl\s+stars|genshin)\b/gi;
+function amFlagged(text,kid){ // the words the chat filter would hide in this text
+ text=String(text||'');const out=filterChat(text,kid);if(out===text)return[];
+ const w=new Set();for(const m of text.matchAll(/\S+/g)){for(let i=m.index;i<m.index+m[0].length;i++)if(out[i]!==text[i]){w.add(m[0].slice(0,30));break}}
+ return[...w].slice(0,6)}
+function amChunks(code){ // quoted strings and comments only, so ordinary code is never read as words
+ const a=[];for(const m of String(code||'').matchAll(/(["'`])((?:\\.|(?!\1)[^\\\n]){3,200}?)\1|\/\/[^\n]{3,200}|\/\*[\s\S]{3,400}?\*\//g)){a.push(m[2]||m[0]);if(a.length>=2000)break}return a}
+const amSigs=new Map(); // game id + edit time -> set of part fingerprints
+function amParts(g){const key=g.id+':'+(g.edited||g.created),c=amSigs.get(key);if(c)return c;
+ const s=new Set(((g.world&&g.world.parts)||[]).map(x=>[x.type,(x.pos||[]).map(n=>Math.round(n)).join(','),(x.size||[]).map(n=>Math.round(n)).join(','),x.color].join('|')));amSigs.set(key,s);return s}
+function amThumb(g){if(!g.thumb)return'';if(g.th&&g.th.at===g.thumbAt)return g.th.h;try{const h=crypto.createHash('sha1').update(fs.readFileSync(thumbPath(g.id))).digest('hex');g.th={at:g.thumbAt,h};return h}catch(e){return''}}
+function autoModScan(g){ // returns how many new reports it filed
+ const w=g.world||{},off=[],ip=[],dup=[];
+ const addOff=(where,words)=>{if(words.length)off.push(where+': '+words.join(', '))};
+ addOff('name',amFlagged(g.name,true));addOff('description',amFlagged(g.desc,true));
+ for(const p of (w.parts||[]).slice(0,500))if(p.name)addOff('part "'+String(p.name).slice(0,20)+'"',amFlagged(p.name,true));
+ const hud=String(w.html||'').replace(/<[^>]*>/g,'\n').split('\n').map(x=>x.trim()).filter(x=>x.length>2).slice(0,500);
+ for(const t of hud)addOff('HUD text',amFlagged(t,false));
+ for(const t of amChunks(w.script))addOff('script text',amFlagged(t,false));
+ for(const t of amChunks(w.css))addOff('CSS text',amFlagged(t,false));
+ const seen=new Set();for(const [where,txt] of [['name',g.name],['description',g.desc],['HUD text',hud.join(' ')],...(w.parts||[]).slice(0,500).filter(p=>p.name).map(p=>['part name',p.name])]){for(const m of String(txt||'').matchAll(AM_BRANDS)){const b=m[0].toLowerCase();if(!seen.has(b)){seen.add(b);ip.push(m[0]+' (in '+where+')')}}}
+ const mine=amParts(g),script=String(w.script||'').replace(/\s+/g,''),th=amThumb(g);
+ for(const o of db.games){ // only games that existed first and belong to someone else, so the original is never flagged
+  if(o.id===g.id||o.by===g.by||!(o.created<g.created))continue;
+  const ow=o.world||{};
+  if(script.length>=200&&script===String(ow.script||'').replace(/\s+/g,'')){dup.push('Gameplay script is identical to "'+o.name+'" by '+o.by);continue}
+  if(mine.size>=8){const os=amParts(o);if(os.size>=8){let hit=0;for(const x of mine)if(os.has(x))hit++;const j=hit/(mine.size+os.size-hit);if(j>=0.85){dup.push(Math.round(j*100)+'% of the map matches "'+o.name+'" by '+o.by);continue}}}
+  if(th&&th===amThumb(o))dup.push('Same thumbnail image as "'+o.name+'" by '+o.by)
+ }
+ const sig=[off.length?off.join('|'):'',ip.join('|'),dup.join('|')].join('##');
+ if(g.am===sig)return 0; // nothing new since last time (including anything staff already dealt with)
+ g.am=sig;let n=0;
+ const file=(reason,list)=>{if(!list.length)return;addReport({type:'game',targetId:g.id,target:g.name,owner:g.by,by:'AutoMod',reason,details:list.slice(0,6).join(' \u00b7 ').slice(0,300)});n++};
+ file('Offensive content',off);file('Possible copied brand or character',ip);file('Possible stolen content',dup);
+ return n}
+function autoModChat(c,room,text){ // strong language in game chat becomes one report per player per hour
+ const hits=amFlagged(text,false);if(!hits.length)return;
+ const k=c.name.toLowerCase(),now=Date.now();if(isStaff(db.users[k]))return;
+ if(db.reports.some(r=>r.by==='AutoMod'&&r.type==='player'&&String(r.target).toLowerCase()===k&&r.status==='open'&&now-r.at<36e5))return;
+ const g=db.games.find(x=>x.id===room.gameId);
+ addReport({type:'player',target:c.name,by:'AutoMod',reason:'Offensive language in chat',details:('In "'+(g?g.name:'a game')+'": '+text).slice(0,300)})}
+const GCHAT_MAX=5000,GCHAT_DAYS=30; // recent in-game chat kept for moderation: newest 5,000 messages, nothing older than 30 days
+function logGameChat(c,room,text){
+ const g=db.games.find(x=>x.id===room.gameId),a=db.gchat=db.gchat||[],now=Date.now();
+ a.push({at:now,from:c.name,gid:room.gameId,game:g?g.name:'(deleted game)',text,kid:!!c.kid});
+ if(a.length>GCHAT_MAX)a.splice(0,a.length-GCHAT_MAX);
+ if(a.length&&now-a[0].at>GCHAT_DAYS*864e5){const i=a.findIndex(x=>now-x.at<=GCHAT_DAYS*864e5);a.splice(0,i<0?a.length:i)}
+ save()
+}
 const GUID='258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 function wsFrame(str){const p=Buffer.from(str),n=p.length;let h;if(n<126)h=Buffer.from([0x81,n]);else{h=Buffer.alloc(4);h[0]=0x81;h[1]=126;h.writeUInt16BE(n,2)}return Buffer.concat([h,p])}
 const wsSend=(c,o)=>{try{c.socket.write(wsFrame(JSON.stringify(o)))}catch(e){}};
@@ -419,6 +495,8 @@ function wsParse(c,room){
    const kidTxt=filterChat(t,true),stdTxt=FILTER_ALL?filterChat(t,false):t; // under-13s always get the strict version, whoever wrote the message
    if(c.kid&&kidTxt!==t&&!/[a-z0-9]/i.test(kidTxt)){sysTo(c,'That message was hidden by the chat filter.');continue}
    if(c.kid&&kidTxt!==t)sysTo(c,'Some words were hidden by the chat filter.');
+   logGameChat(c,room,t); // staff can review recent game chat in the admin panel
+   autoModChat(c,room,t);
    for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:c.kid||o.kid?kidTxt:stdTxt});
   }
  }
