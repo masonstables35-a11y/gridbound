@@ -84,7 +84,7 @@ async game(id){
  let gb=[];if(g.canManage)try{gb=(await api('GET','games/'+id+'/bans')).bans}catch(e){}
  let sv=[],svErr='';if(g.playable)try{sv=(await api('GET','games/'+id+'/servers')).servers}catch(e){svErr='Could not load the server list: '+e.message}
  return panel(esc(g.name),`<div class="feat">${thumb(g)}<div class="info"><p>${esc(g.desc)}</p><p>By <a href="#profile/${esc(g.by)}">${esc(g.by)}</a> &middot; ${esc(g.genre)}</p><div class="stats"><span>${plays(g.plays)}</span></div></div><button class="play" data-play="1">PLAY</button></div><div id="stage"></div>
- <p>${g.mine?'<label class="btn small">Change thumbnail<input type="file" accept="image/*" data-thumbfile hidden></label> <button class="btn small" data-del="'+g.id+'">Delete my game</button> ':(user&&user.staff?'<button class="btn small" data-del="'+g.id+'">Delete game (staff)</button> ':'')}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv,svErr)+(g.canManage?manageHtml(g,gb):'')},
+ <p>${g.mine?'<a class="btn small green" href="#edit/'+g.id+'">Edit my game</a> <label class="btn small">Change thumbnail<input type="file" accept="image/*" data-thumbfile hidden></label> <button class="btn small" data-del="'+g.id+'">Delete my game</button> ':(user&&user.staff?'<button class="btn small" data-del="'+g.id+'">Delete game (staff)</button> ':'')}<button class="btn small" data-report="${g.id}">Report this game</button></p>`)+serversPanel(g,sv,svErr)+(g.canManage?manageHtml(g,gb):'')},
 async create(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
@@ -100,6 +100,22 @@ async create(){
  <label for="gs">HUD style (CSS)</label><textarea id="gs" rows="6" ></textarea>
  <p class="err" id="ce"></p><button class="btn green">Publish game</button></form>`)+
  panel('Your games',mine.length?grid(mine):none('You have not published a game yet.'))},
+async edit(id){
+ if(!user)return needLogin();
+ let g;try{g=(await api('GET','games/'+id)).game}catch(e){return panel('Not found',none(esc(e.message)))}
+ if(!g.mine)return panel('Edit game',none('Only the creator can edit this game.'));
+ const w=g.world||{},GEN=['Adventure','Action','Racing','Puzzle','Simulation','Social'];
+ return panel('Edit '+esc(g.name),`<form class="form" id="ef" data-id="${esc(g.id)}"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required value="${esc(g.name)}">
+ <label for="gg">Genre</label><select id="gg">${GEN.map(x=>`<option${x===g.genre?' selected':''}>${x}</option>`).join('')}</select>
+ <label for="gt">New thumbnail (leave empty to keep the current one)</label><input type="file" id="gt" accept="image/*">
+ <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140">${esc(g.desc==='No description yet.'?'':g.desc)}</textarea>
+ <label class="drop" for="gf">Drop updated HTML, JS and CSS files here, or click to choose<input id="gf" type="file" multiple accept=".html,.js,.css"></label>
+ <label for="gm">New map script (leave empty to keep the current map)</label><textarea id="gm" rows="6"></textarea>
+ <p class="note">Your game currently has ${num((w.parts||[]).length)} parts. A new map script replaces all of them.</p>
+ <label for="gc">Gameplay script</label><textarea id="gc" rows="8">${esc(w.script||'')}</textarea>
+ <label for="gh">HUD (HTML)</label><textarea id="gh" rows="6">${esc(w.html||'')}</textarea>
+ <label for="gs">HUD style (CSS)</label><textarea id="gs" rows="6">${esc(w.css||'')}</textarea>
+ <p class="err" id="ee2"></p><button class="btn green">Save changes</button> <a class="btn" href="#game/${esc(g.id)}">Cancel</a></form>`)},
 async workshop(){return panel('Workshop','<div id="ws-host"></div>')},
 async shop(){
  let k=null;try{k=await api('GET','keyz')}catch(e){}
@@ -226,6 +242,7 @@ function wire(){
  on('#su','#ee',async()=>{user=(await api('POST','signup',{name:$('#u1').value,password:$('#p1').value,born:$('#b1').value,agree:$('#ag').checked,parent:$('#pc').checked})).user;toast('Account created. Welcome, '+user.name+'!');go('home')});
  on('#li','#le',async()=>{user=(await api('POST','login',{name:$('#lu').value,password:$('#lp').value})).user;toast('Logged in');go('home')});
  on('#cf','#ce',async()=>{const tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined;const parts=await Workshop.buildMap($('#gm').value);const g=(await api('POST','games',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,world:{parts,script:$('#gc').value,html:$('#gh').value,css:$('#gs').value},thumb})).game;toast('Published. Anyone can find it now.');go('game/'+g.id)});
+ on('#ef','#ee2',async()=>{const id=$('#ef').dataset.id,tf=$('#gt').files[0],thumb=tf?await Workshop.imageToThumb(tf):undefined,ms=$('#gm').value.trim(),parts=ms?await Workshop.buildMap(ms):undefined;await api('POST','games/'+id+'/edit',{name:$('#gn').value,genre:$('#gg').value,desc:$('#gd').value,script:$('#gc').value,html:$('#gh').value,css:$('#gs').value,parts,thumb});toast('Changes saved.');go('game/'+id)});
  on('#af','#fe',async()=>{await api('POST','friends',{name:$('#fn').value});render()});
  on('#mf',null,async()=>{const t=$('#mt').value;if(!t.trim())return;$('#mt').value='';await api('POST','chat/'+encodeURIComponent(chatWith),{text:t});loadChat()});
  const b1=$('#b1');if(b1)b1.addEventListener('input',()=>{const y=+b1.value,kid=b1.value.length===4&&y>1900&&new Date().getFullYear()-y<13;$('#pw').hidden=!kid;$('#pc').required=kid});

@@ -279,7 +279,7 @@ async function api(req,res,p,url){
   if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
   db.games.push(g);save();return send(res,200,{game:pub(g)});
  }
- let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard|thumb|bans)(?:\/(\w+))?)?$/);
+ let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard|thumb|bans|edit)(?:\/(\w+))?)?$/);
  if(m){
   const g=db.games.find(x=>x.id===m[1]);if(!g)return fail(res,404,'That game does not exist.');
   if(m[3]&&m[2]!=='bans')return fail(res,404,'Not found.');
@@ -298,6 +298,18 @@ async function api(req,res,p,url){
    const tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.');
    try{fs.writeFileSync(thumbPath(g.id),tb)}catch(e){return fail(res,500,'Could not save the thumbnail.')}
    g.thumb=true;g.thumbAt=Date.now();save();return send(res,200,{ok:1});
+  }
+  if(m[2]==='edit'&&M==='POST'){ // the creator changes their own published game. Plays, leaderboard and game bans are kept.
+   if(!u||u.name!==g.by)return fail(res,403,'Only the creator can edit this game.');
+   if(limited(u.name,'gedit',60,3600000))return fail(res,429,'You are saving too fast. Try again later.');
+   const name=String(b.name||'').trim().slice(0,30);if(!name)return fail(res,400,'Give your game a name.');
+   const old=g.world||{},parts=Array.isArray(b.parts)&&b.parts.length?b.parts:old.parts;
+   const world=cleanWorld({parts,script:b.script,html:b.html,css:b.css});
+   if(!world)return fail(res,400,'Those changes are invalid or too large (250 KB max).');
+   let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
+   g.name=name;g.genre=String(b.genre||g.genre||'Adventure').slice(0,20);g.desc=String(b.desc||'').trim().slice(0,140)||'No description yet.';g.world=world;g.edited=Date.now();
+   if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
+   save();return send(res,200,{game:pub(g)});
   }
   if(m[2]==='leaderboard'&&M==='GET'){
    const l=Object.values(g.board||{}).sort((a,c)=>c.secs-a.secs).slice(0,10).map(x=>({name:x.name,secs:Math.round(x.secs)}));
