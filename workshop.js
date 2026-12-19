@@ -574,13 +574,27 @@ function addFace(T,head,r,band){
  im.onerror=()=>{FACE.failed=true;FACE.wait.length=0};
  im.src='face.png';
 }
+// A box with softened edges: the same size as a plain box, with the corners and edges rounded by b. Shapes are made once and reused.
+const SOFT=new Map();
+function softBox(T,w,h,d,b){
+ const key=[w,h,d,b].join(',');if(SOFT.has(key))return SOFT.get(key);
+ const g=new T.BoxGeometry(w,h,d,5,5,5),p=g.attributes.position,nr=g.attributes.normal;
+ const hx=w/2,hy=h/2,hz=d/2,cl=(v,m)=>Math.max(-m,Math.min(m,v));
+ const at=(v,hh)=>{const k=Math.round((v/hh+1)/2*5);return[-hh,-hh+b*.5,-hh+b,hh-b,hh-b*.5,hh][k]}; // put the grid lines where the rounded edge starts, so the curve has a few steps
+ for(let i=0;i<p.count;i++){
+  const x=at(p.getX(i),hx),y=at(p.getY(i),hy),z=at(p.getZ(i),hz);
+  const cx=cl(x,hx-b),cy=cl(y,hy-b),cz=cl(z,hz-b),dx=x-cx,dy=y-cy,dz=z-cz,l=Math.hypot(dx,dy,dz)||1;
+  p.setXYZ(i,cx+dx/l*b,cy+dy/l*b,cz+dz/l*b);nr.setXYZ(i,dx/l,dy/l,dz/l);
+ }
+ SOFT.set(key,g);return g;
+}
 function makeAvatar(T,body,limb){
  const av=new T.Group(),mat=c=>new T.MeshStandardMaterial({color:c,roughness:.6});
- const bx=(parent,wd,h,d,c,x,y)=>{const m=new T.Mesh(new T.BoxGeometry(wd,h,d),mat(c));m.position.set(x,y,0);m.castShadow=true;parent.add(m)};
+ const bx=(parent,wd,h,d,c,x,y,b)=>{const m=new T.Mesh(softBox(T,wd,h,d,b),mat(c));m.position.set(x,y,0);m.castShadow=true;parent.add(m)};
  const pivot=(x,y)=>{const g=new T.Group();g.position.set(x,y,0);av.add(g);return g};
- bx(av,1.8,2,1,body,0,2.7); // torso
+ bx(av,1.8,2,1,body,0,2.7,.14); // torso (a little softer than a box, not as round as the head)
  const ll=pivot(-.5,1.7),rl=pivot(.5,1.7),la=pivot(-1.25,3.65),ra=pivot(1.25,3.65); // hips and shoulders
- bx(ll,.8,1.7,.9,0x27408b,0,-.85);bx(rl,.8,1.7,.9,0x27408b,0,-.85);bx(la,.6,1.9,.8,limb,0,-.95);bx(ra,.6,1.9,.8,limb,0,-.95);
+ bx(ll,.8,1.7,.9,0x27408b,0,-.85,.12);bx(rl,.8,1.7,.9,0x27408b,0,-.85,.12);bx(la,.6,1.9,.8,limb,0,-.95,.1);bx(ra,.6,1.9,.8,limb,0,-.95,.1);
  const HR=.68,HH=1.15,HB=.16; // head: radius, height, rounded-edge size
  const head=new T.Mesh(roundedHead(T,HR,HH,HB),mat(limb));head.position.y=4.3;head.castShadow=true;av.add(head);
  addFace(T,head,HR,HH-HB*2);
