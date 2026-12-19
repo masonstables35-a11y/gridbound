@@ -120,3 +120,24 @@ html.wsfs{overflow:hidden}
 .drop{border:2px dashed var(--navy2);border-radius:10px;background:#fff;padding:22px;text-align:center;cursor:pointer}
 .drop input{display:block;margin:10px auto 0;max-width:100%}
 .wsg-ui{position:absolute;inset:0;z-index:8;contain:strict;pointer-events:none;color:#fff}
+/* stage 3: colors, game behavior, interface builder, dialogs */
+.ws-pal{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px}
+.ws-sw{width:22px;height:22px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer;padding:0}
+.ws-sw:hover,.ws-sw:focus-visible{box-shadow:0 0 0 2px var(--navy2);transform:scale(1.12)}
+.ws-beh{margin-top:12px;padding-top:6px;border-top:2px solid var(--sky)}
+.ws-beh h4{margin:4px 0 0;font-size:14px;color:var(--ink)}
+.ws-beh select,.ws-beh input[type=number],.ws-beh input[type=text]{width:100%;padding:5px 7px;border:1px solid var(--line);border-radius:5px;font:inherit;font-size:13px;background:#fff}
+.ws-dlg.wide{width:min(940px,100%);max-height:92vh;overflow:auto}
+.ws-dlg select,.ws-dlg input[type=number]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.ws-dlg input[type=color]{width:100%;height:32px;padding:2px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.ws-dlg textarea.ws-code,.ws-refpre{font-family:Consolas,Menlo,monospace;font-size:13px}
+.ws-dlg textarea{resize:vertical}
+.ws-refpre{background:var(--pale);border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto;margin:6px 0 0;color:var(--ink)}
+.ws-ref summary{cursor:pointer;font-weight:bold;color:var(--ink);margin-top:8px}
+.ws-ui-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start;margin-top:8px}
+.ws-card{border:1px solid var(--line);border-radius:8px;background:var(--pale);padding:8px 10px 10px;margin-bottom:8px}
+.ws-cardh{display:flex;justify-content:space-between;align-items:center;color:var(--ink)}
+.ws-pv{position:relative;aspect-ratio:16/9;border:2px solid var(--navy);border-radius:8px;overflow:hidden;background:linear-gradient(#a9cdf5,#dcecff 70%,#6fae4a 70%)}
+.ws-pvempty{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#4a69a5;font-size:13px}
+.ws-ui-side{position:sticky;top:0}
+@media (max-width:760px){.ws-ui-cols{grid-template-columns:1fr}}

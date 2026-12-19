@@ -141,7 +141,7 @@ const ckey=(a,b)=>[a.toLowerCase(),b.toLowerCase()].sort().join('|');
 const mutual=(u,n)=>{const o=db.users[n.toLowerCase()];return !!o&&u.friends.includes(o.name)&&o.friends.includes(u.name)};
 function body(req){return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>600000){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
 
-const WMATS=['Plastic','Metal','Matte','Neon'],WTYPES=['block','sphere','cylinder','wedge'];
+const WMATS=['Plastic','Metal','Matte','Neon','Glass','Ice','Chrome'],WTYPES=['block','sphere','cylinder','wedge'];
 const n3=(a,d,lo,hi)=>Array.isArray(a)&&a.length===3?a.map(v=>{v=+v;return isFinite(v)?Math.min(hi,Math.max(lo,v)):d}):[d,d,d];
 const thumbPath=id=>path.join(DIR,'thumbs',id+'.jpg');
 function thumbBuf(s){ // accepts a JPEG data URL (the browser always converts uploads to a small JPEG)
@@ -155,8 +155,12 @@ function cleanWorld(w){
  const parts=w.parts.slice(0,1000).map((p,i)=>({id:'p'+(i+1),name:String(p&&p.name||'Part').slice(0,40),type:WTYPES.includes(p&&p.type)?p.type:'block',
   pos:n3(p.pos,0,-5000,5000),size:n3(p.size,4,.1,2048),rot:n3(p.rot,0,-720,720),
   color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#a3a2a5',mat:WMATS.includes(p.mat)?p.mat:'Plastic',
-  alpha:Math.min(1,Math.max(0,+p.alpha||0)),anchored:!!p.anchored,collide:p.collide!==false,spawn:!!p.spawn,group:String(p.group||'').slice(0,12)}));
- const out={v:1,parts};if(w.script){if(String(w.script).length>50000)return null;out.script=String(w.script)}for(const k of ['html','css'])if(w[k]){if(String(w[k]).length>20000)return null;out[k]=String(w[k])}return JSON.stringify(out).length>250000?null:out;
+  alpha:Math.min(1,Math.max(0,+p.alpha||0)),anchored:!!p.anchored,collide:p.collide!==false,spawn:!!p.spawn,group:String(p.group||'').slice(0,12),
+  act:['reset','check','jump','coin','points','tele','msg','win'].includes(p.act)?p.act:'',arg:String(p.arg||'').slice(0,60),
+  anim:['spin','bob','slide'].includes(p.anim)?p.anim:'',aspd:Math.min(20,Math.max(.2,+p.aspd||2)),adist:Math.min(200,Math.max(.5,+p.adist||8)),aax:p.aax==='z'?'z':'x'}));
+ const out={v:1,parts};
+ if(w.settings&&typeof w.settings==='object'){const s=w.settings,c=(v,a,b,d)=>Math.min(b,Math.max(a,isFinite(+v)&&v!==''&&v!==null?+v:d));out.settings={sky:/^#[0-9a-f]{6}$/i.test(s.sky)?s.sky:'#a9cdf5',speed:c(s.speed,4,60,16),jump:c(s.jump,10,150,50),gravity:c(s.gravity,20,600,196)}}
+ if(w.script){if(String(w.script).length>50000)return null;out.script=String(w.script)}for(const k of ['html','css'])if(w[k]){if(String(w[k]).length>20000)return null;out[k]=String(w[k])}return JSON.stringify(out).length>250000?null:out;
 }
 
 async function api(req,res,p,url){
@@ -330,7 +334,7 @@ async function api(req,res,p,url){
    if(limited(u.name,'gedit',60,3600000))return fail(res,429,'You are saving too fast. Try again later.');
    const name=String(b.name||'').trim().slice(0,30);if(!name)return fail(res,400,'Give your game a name.');
    const old=g.world||{},parts=Array.isArray(b.parts)&&b.parts.length?b.parts:old.parts;
-   const world=cleanWorld({parts,script:b.script,html:b.html,css:b.css});
+   const world=cleanWorld({parts,script:b.script,html:b.html,css:b.css,settings:old.settings});
    if(!world)return fail(res,400,'Those changes are invalid or too large (250 KB max).');
    let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
    g.name=name;g.genre=String(b.genre||g.genre||'Adventure').slice(0,20);g.desc=String(b.desc||'').trim().slice(0,140)||'No description yet.';g.world=world;g.edited=Date.now();
