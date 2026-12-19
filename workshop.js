@@ -592,9 +592,9 @@ function makeAvatar(T,body,limb){
  const av=new T.Group(),mat=c=>new T.MeshStandardMaterial({color:c,roughness:.6});
  const bx=(parent,wd,h,d,c,x,y,b)=>{const m=new T.Mesh(softBox(T,wd,h,d,b),mat(c));m.position.set(x,y,0);m.castShadow=true;parent.add(m)};
  const pivot=(x,y)=>{const g=new T.Group();g.position.set(x,y,0);av.add(g);return g};
- bx(av,1.8,2,1,body,0,2.7,.14); // torso (a little softer than a box, not as round as the head)
+ bx(av,1.8,2,1,body,0,2.7,.08); // torso (a little softer than a box, not as round as the head)
  const ll=pivot(-.5,1.7),rl=pivot(.5,1.7),la=pivot(-1.25,3.65),ra=pivot(1.25,3.65); // hips and shoulders
- bx(ll,.8,1.7,.9,0x27408b,0,-.85,.12);bx(rl,.8,1.7,.9,0x27408b,0,-.85,.12);bx(la,.6,1.9,.8,limb,0,-.95,.1);bx(ra,.6,1.9,.8,limb,0,-.95,.1);
+ bx(ll,.8,1.7,.9,0x27408b,0,-.85,.07);bx(rl,.8,1.7,.9,0x27408b,0,-.85,.07);bx(la,.6,1.9,.8,limb,0,-.95,.06);bx(ra,.6,1.9,.8,limb,0,-.95,.06);
  const HR=.68,HH=1.15,HB=.16; // head: radius, height, rounded-edge size
  const head=new T.Mesh(roundedHead(T,HR,HH,HB),mat(limb));head.position.y=4.3;head.castShadow=true;av.add(head);
  addFace(T,head,HR,HH-HB*2);
