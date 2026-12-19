@@ -13,7 +13,7 @@ const gcard=g=>`<div class="card" tabindex="0" role="link" data-game="${g.id}">$
 const none=t=>`<p class="empty">${t}</p>`;
 const needLogin=()=>panel('Log in required',`<p>Log in or create an account to use this page.</p><a class="btn" href="#signup">Sign up</a> <a class="btn" href="#login">Log in</a>`);
 const srvHtml=l=>l.length?l.map(s=>`<div class="row"><div class="grow"><b>${esc(s.host)}'s server</b><br><small>${s.players} of ${s.max} players${s.names&&s.names.length?': '+s.names.map(esc).join(', '):''}</small></div>${s.players>=s.max?'<span>Full</span>':`<button class="btn small" data-join="${esc(s.id)}">Join</button>`}</div>`).join(''):none('No servers are running right now. Press PLAY to start one and other players can join you.');
-const BUILD='2026-12-19 weapons-teams';
+const BUILD='2026-12-19 workshop-edit-teambuttons';
 const serversPanel=(g,sv,err)=>g.playable?panel('More ways to play',
  `<p class="note" style="margin:0 0 8px">The big green PLAY button puts you in a live server with other players (up to 8 per server).</p>`+
  (user?'':`<p class="note">Log in to play with other people. <a href="#login">Log in</a> or <a href="#signup">sign up</a>. Until then, PLAY lets you try the game on your own.</p>`)+
@@ -135,7 +135,7 @@ async edit(id){
  let g;try{g=(await api('GET','games/'+id)).game}catch(e){return panel('Not found',none(esc(e.message)))}
  if(!g.mine)return panel('Edit game',none('Only the creator can edit this game.'));
  const w=g.world||{},GEN=['Adventure','Action','Racing','Puzzle','Simulation','Social'];
- return panel('Edit '+esc(g.name),`<form class="form" id="ef" data-id="${esc(g.id)}"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required value="${esc(g.name)}">
+ return panel('Edit '+esc(g.name),`<p><a class="btn green big" href="#workshop/${esc(g.id)}">Open in Workshop</a></p><p class="note" style="margin:0 0 10px">Change the map, game pieces, buttons, teams and settings visually. Or edit the scripts and details below.</p><form class="form" id="ef" data-id="${esc(g.id)}"><label for="gn">Game name</label><input type="text" id="gn" maxlength="30" required value="${esc(g.name)}">
  <label for="gg">Genre</label><select id="gg">${GEN.map(x=>`<option${x===g.genre?' selected':''}>${x}</option>`).join('')}</select>
  <label for="gt">New thumbnail (leave empty to keep the current one)</label><input type="file" id="gt" accept="image/*">
  <label for="gd">Description</label><textarea id="gd" rows="2" maxlength="140">${esc(g.desc==='No description yet.'?'':g.desc)}</textarea>
@@ -146,7 +146,15 @@ async edit(id){
  <label for="gh">HUD (HTML)</label><textarea id="gh" rows="6">${esc(w.html||'')}</textarea>
  <label for="gs">HUD style (CSS)</label><textarea id="gs" rows="6">${esc(w.css||'')}</textarea>
  <p class="err" id="ee2"></p><button class="btn green">Save changes</button> <a class="btn" href="#game/${esc(g.id)}">Cancel</a></form>`)},
-async workshop(){return panel('Workshop','<div id="ws-host"></div>')},
+async workshop(id){
+ wsEdit=null;
+ if(id){ // open one of your published games in the Workshop
+  if(!user)return needLogin();
+  let g;try{g=(await api('GET','games/'+id)).game}catch(e){return panel('Workshop',none(esc(e.message)))}
+  if(!g.mine)return panel('Workshop',none('Only the creator can edit this game.'));
+  wsEdit=g;return panel('Editing: '+esc(g.name),'<div id="ws-host"></div>');
+ }
+ return panel('Workshop','<div id="ws-host"></div>')},
 async shop(){
  let k=null;try{k=await api('GET','keyz')}catch(e){}
  if(!k||!k.shop)return panel('Shop',none('The shop could not load. Check your connection and refresh the page.'));
@@ -219,7 +227,7 @@ function solo(){
  Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,tier:user?user.tier:'',founder:!!(user&&user.founder)});
  api('POST','games/'+cur.id+'/play').catch(()=>{});
 }
-let roomCode='';
+let roomCode='',wsEdit=null;
 function mountWorld(m){
  $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
  const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
@@ -269,7 +277,7 @@ async function render(keep){
  let h;try{h=await (R[r]||R.home)(a)}catch(e){h=panel('Something went wrong',none(esc(e.message)+' Check your connection and refresh the page.'))}
  if(my!==tok)return;
  const y=window.scrollY;view.innerHTML=h;wire();window.scrollTo(0,keep?y:0);
- if(r==='workshop'&&window.Workshop)Workshop.mount($('#ws-host'));
+ if(r==='workshop'&&window.Workshop&&$('#ws-host'))Workshop.mount($('#ws-host'),{edit:wsEdit,onSaved:gid=>go('game/'+gid)});
  if(chatWith){loadChat();poll=setInterval(loadChat,3000)}
  if(r==='game'&&cur)poll=setInterval(refreshServers,5000);
 }

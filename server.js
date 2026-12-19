@@ -159,6 +159,12 @@ function cleanWorld(w){
   act:['reset','check','jump','coin','points','tele','msg','win','give','heal','target'].includes(p.act)?p.act:'',arg:String(p.arg||'').slice(0,60),
   anim:['spin','bob','slide'].includes(p.anim)?p.anim:'',aspd:Math.min(20,Math.max(.2,+p.aspd||2)),adist:Math.min(200,Math.max(.5,+p.adist||8)),aax:p.aax==='z'?'z':'x'}));
  const out={v:1,parts};
+ if(w.src&&typeof w.src==='object'){ // the Workshop's own source (buttons, your code, team setup) so the game can be opened in the Workshop again
+  const s=w.src,POS=['tl','tc','tr','ml','mc','mr','bl','bc','br'],BA=['msg','tele','respawn','points','jump','toggle','color','none'],str=(v,n)=>String(v==null?'':v).slice(0,n),col=(v,d)=>/^#[0-9a-f]{6}$/i.test(v)?v:d;
+  const ui=(Array.isArray(s.ui)?s.ui:[]).slice(0,12).map(e=>{e=e||{};const t=e.team!==''&&e.team!=null&&isFinite(+e.team)?Math.min(3,Math.max(0,Math.round(+e.team))):'';return{kind:['button','text','score'].includes(e.kind)?e.kind:'text',text:str(e.text,40),pos:POS.includes(e.pos)?e.pos:'tc',size:Math.min(2,Math.max(0,Math.round(+e.size||0))),color:col(e.color,'#ffffff'),act:BA.includes(e.act)?e.act:'msg',v:str(e.v,60),c:col(e.c,'#ff4d4d'),team:t}});
+  const cd=s.code&&typeof s.code==='object'?s.code:{};out.src={ui,code:{script:str(cd.script,50000),html:str(cd.html,20000),css:str(cd.css,20000)}};
+  if(s.teams&&typeof s.teams==='object'&&Array.isArray(s.teams.list)){const l=s.teams.list.slice(0,4).map(t=>({name:str(t&&t.name,12)||'Team',color:col(t&&t.color,'#ffffff')}));if(l.length>=2)out.src.teams={on:s.teams.on===true,friendly:s.teams.friendly===true,list:l}}
+ }
  if(w.settings&&typeof w.settings==='object'){const s=w.settings,c=(v,a,b,d)=>Math.min(b,Math.max(a,isFinite(+v)&&v!==''&&v!==null?+v:d));out.settings={sky:/^#[0-9a-f]{6}$/i.test(s.sky)?s.sky:'#a9cdf5',speed:c(s.speed,4,60,16),jump:c(s.jump,10,150,50),gravity:c(s.gravity,20,600,196),
    loadout:(Array.isArray(s.loadout)?s.loadout:[]).filter((x,i,a)=>['sword','pistol','rifle','shotgun'].includes(x)&&a.indexOf(x)===i)}}
  if(w.teams&&Array.isArray(w.teams.list)){const l=w.teams.list.slice(0,4).map(t=>({name:String(t&&t.name||'Team').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,12)||'Team',color:/^#[0-9a-f]{6}$/i.test(t&&t.color)?t.color:'#ffffff'}));if(l.length>=2)out.teams={list:l,friendly:w.teams.friendly===true}}
@@ -336,8 +342,9 @@ async function api(req,res,p,url){
    if(limited(u.name,'gedit',60,3600000))return fail(res,429,'You are saving too fast. Try again later.');
    const name=String(b.name||'').trim().slice(0,30);if(!name)return fail(res,400,'Give your game a name.');
    const old=g.world||{},parts=Array.isArray(b.parts)&&b.parts.length?b.parts:old.parts;
-   const world=cleanWorld({parts,script:b.script,html:b.html,css:b.css,settings:old.settings,teams:old.teams});
+   const world=b.world&&typeof b.world==='object'?cleanWorld(b.world):cleanWorld({parts,script:b.script,html:b.html,css:b.css,settings:old.settings,teams:old.teams});
    if(!world)return fail(res,400,'Those changes are invalid or too large (250 KB max).');
+   if(!world.parts.length)return fail(res,400,'A game needs at least one part.');
    let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
    g.name=name;g.genre=String(b.genre||g.genre||'Adventure').slice(0,20);g.desc=String(b.desc||'').trim().slice(0,140)||'No description yet.';g.world=world;g.edited=Date.now();
    if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
@@ -499,6 +506,10 @@ function wsParse(c,room){
   const now=Date.now();if(now-c.t>1000){c.t=now;c.n=0}if(++c.n>40)continue;
   let m;try{m=JSON.parse(pl.toString())}catch(e){continue}
   if(m.type==='send'){if(JSON.stringify(m.data===undefined?null:m.data).length>2000)continue;
+   if(m.data&&typeof m.data==='object'&&m.data.team!==undefined){ // a player changed team (a team button was pressed)
+    const gg=db.games.find(x=>x.id===room.gameId),tl=gg&&gg.world&&gg.world.teams&&gg.world.teams.list,ti=m.data.team;
+    if(!tl||!Number.isInteger(ti)||!(ti>=0&&ti<tl.length)||now-(c.tchg||0)<700)continue;c.tchg=now;c.team=ti;m.data={team:ti};
+   }
    if(m.data&&typeof m.data==='object'&&m.data.hit!==undefined){ // a weapon hit: the target must be in this room, damage is capped, and nobody can send more than 12 a second
     const v=String(m.data.hit),dm=Math.min(60,Math.round(+m.data.d||0));
     if(dm<1||!room.clients.size||![...room.clients].some(o=>o!==c&&o.name===v))continue;
