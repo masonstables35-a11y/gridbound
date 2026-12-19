@@ -13,7 +13,7 @@ const gcard=g=>`<div class="card" tabindex="0" role="link" data-game="${g.id}">$
 const none=t=>`<p class="empty">${t}</p>`;
 const needLogin=()=>panel('Log in required',`<p>Log in or create an account to use this page.</p><a class="btn" href="#signup">Sign up</a> <a class="btn" href="#login">Log in</a>`);
 const srvHtml=l=>l.length?l.map(s=>`<div class="row"><div class="grow"><b>${esc(s.host)}'s server</b><br><small>${s.players} of ${s.max} players${s.names&&s.names.length?': '+s.names.map(esc).join(', '):''}</small></div>${s.players>=s.max?'<span>Full</span>':`<button class="btn small" data-join="${esc(s.id)}">Join</button>`}</div>`).join(''):none('No servers are running right now. Press PLAY to start one and other players can join you.');
-const BUILD='2026-12-15 keyz-keystone';
+const BUILD='2026-12-19 weapons-teams';
 const serversPanel=(g,sv,err)=>g.playable?panel('More ways to play',
  `<p class="note" style="margin:0 0 8px">The big green PLAY button puts you in a live server with other players (up to 8 per server).</p>`+
  (user?'':`<p class="note">Log in to play with other people. <a href="#login">Log in</a> or <a href="#signup">sign up</a>. Until then, PLAY lets you try the game on your own.</p>`)+
@@ -223,7 +223,7 @@ let roomCode='';
 function mountWorld(m){
  $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
  const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
- net=Workshop.play($('#wsplay'),cur.world,{you:m.you,gameId:cur.id,roomCode,tier:user?user.tier:'',founder:!!(user&&user.founder),net:{players:m.players,tiers:state.tiers,founders:state.founders,send,kid:!!m.kid,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
+ net=Workshop.play($('#wsplay'),cur.world,{you:m.you,team:m.team,gameId:cur.id,roomCode,tier:user?user.tier:'',founder:!!(user&&user.founder),net:{players:m.players,teams:state.teams,tiers:state.tiers,founders:state.founders,send,kid:!!m.kid,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
 }
 const srvMsg=t=>{const e=$('#srvmsg');if(e)e.textContent=t||''};
 async function refreshServers(){
@@ -246,8 +246,8 @@ function join(id,code){
  leave();srvMsg('');roomCode=code||'';const rn=$('#roomnote');if(rn)rn.textContent=code?'Private room code: '+code+'. Share it with friends so they can join you.':'';
  const s=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?room='+id);
  s.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,tiers:m.tiers||{},founders:Object.fromEntries((m.founders||[]).map(n=>[n,1]))};mountWorld(m)}
-  else if(m.type==='join'){state.players.push(m.player);if(m.tier&&state.tiers)state.tiers[m.player]=m.tier;if(m.founder&&state.founders)state.founders[m.player]=1;if(net)net.join(m.player)}
+  if(m.type==='init'){s.ok=true;clearTimeout(s.to);state={you:m.you,players:m.players,teams:m.teams||{},tiers:m.tiers||{},founders:Object.fromEntries((m.founders||[]).map(n=>[n,1]))};mountWorld(m)}
+  else if(m.type==='join'){state.players.push(m.player);if(m.tier&&state.tiers)state.tiers[m.player]=m.tier;if(m.founder&&state.founders)state.founders[m.player]=1;if(m.team!=null&&state.teams)state.teams[m.player]=m.team;if(net)net.join(m.player)}
   else if(m.type==='leave'){state.players=state.players.filter(p=>p!==m.player);if(net)net.leave(m.player)}
   else if(m.type==='msg'){if(net)net.msg(m.from,m.data)}
   else if(m.type==='chat'&&net)net.chat(m.from,m.text);

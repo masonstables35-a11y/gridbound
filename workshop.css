@@ -143,3 +143,23 @@ html.wsfs{overflow:hidden}
 @media (max-width:760px){.ws-ui-cols{grid-template-columns:1fr}}
 
 .wsm-code{margin:0 0 4px;font-weight:bold;color:var(--ink);font-size:14px}
+
+/* weapons, health, teams */
+.wscb{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:8;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.wshp{position:relative;width:min(260px,60vw);height:18px;border-radius:10px;background:rgba(0,0,0,.45);border:2px solid #fff;overflow:hidden}
+.wshp i{display:block;height:100%;width:100%;background:linear-gradient(#6fe04a,#2fa80f);transition:width .15s}
+.wshp i.low{background:linear-gradient(#ff7a6a,#d6281e)}
+.wshp b{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:12px;text-shadow:0 1px 2px #000}
+.wshot{display:flex;gap:6px;pointer-events:auto}
+.wsslot{border:2px solid rgba(255,255,255,.8);background:rgba(10,36,88,.72);color:#fff;border-radius:8px;padding:5px 10px;font:bold 13px inherit;font-family:inherit;cursor:pointer}
+.wsslot.sel{background:var(--green)}
+.wsflash{position:absolute;inset:0;z-index:8;pointer-events:none;background:radial-gradient(ellipse at center,rgba(255,0,0,0) 45%,rgba(220,20,20,.55));opacity:0;transition:opacity .35s}
+.wsflash.on{opacity:1;transition:none}
+.ws-dlg{max-height:92vh;overflow:auto}
+.ws-h4{margin:14px 0 2px;color:var(--ink);font-size:15px}
+.ws-checks{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin:4px 0}
+.ws-checkl{display:flex;align-items:center;gap:6px;font-weight:normal;margin:4px 0}
+.ws-teams{margin-top:4px}
+.ws-teams[hidden]{display:none}
+.ws-teamrow{display:grid;grid-template-columns:1fr 64px auto;gap:6px;align-items:center;margin:4px 0}
+.ws-teamrow input[type=text]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit}

@@ -156,10 +156,12 @@ function cleanWorld(w){
   pos:n3(p.pos,0,-5000,5000),size:n3(p.size,4,.1,2048),rot:n3(p.rot,0,-720,720),
   color:/^#[0-9a-f]{6}$/i.test(p.color)?p.color:'#a3a2a5',mat:WMATS.includes(p.mat)?p.mat:'Plastic',
   alpha:Math.min(1,Math.max(0,+p.alpha||0)),anchored:!!p.anchored,collide:p.collide!==false,spawn:!!p.spawn,group:String(p.group||'').slice(0,12),
-  act:['reset','check','jump','coin','points','tele','msg','win'].includes(p.act)?p.act:'',arg:String(p.arg||'').slice(0,60),
+  act:['reset','check','jump','coin','points','tele','msg','win','give','heal','target'].includes(p.act)?p.act:'',arg:String(p.arg||'').slice(0,60),
   anim:['spin','bob','slide'].includes(p.anim)?p.anim:'',aspd:Math.min(20,Math.max(.2,+p.aspd||2)),adist:Math.min(200,Math.max(.5,+p.adist||8)),aax:p.aax==='z'?'z':'x'}));
  const out={v:1,parts};
- if(w.settings&&typeof w.settings==='object'){const s=w.settings,c=(v,a,b,d)=>Math.min(b,Math.max(a,isFinite(+v)&&v!==''&&v!==null?+v:d));out.settings={sky:/^#[0-9a-f]{6}$/i.test(s.sky)?s.sky:'#a9cdf5',speed:c(s.speed,4,60,16),jump:c(s.jump,10,150,50),gravity:c(s.gravity,20,600,196)}}
+ if(w.settings&&typeof w.settings==='object'){const s=w.settings,c=(v,a,b,d)=>Math.min(b,Math.max(a,isFinite(+v)&&v!==''&&v!==null?+v:d));out.settings={sky:/^#[0-9a-f]{6}$/i.test(s.sky)?s.sky:'#a9cdf5',speed:c(s.speed,4,60,16),jump:c(s.jump,10,150,50),gravity:c(s.gravity,20,600,196),
+   loadout:(Array.isArray(s.loadout)?s.loadout:[]).filter((x,i,a)=>['sword','pistol','rifle','shotgun'].includes(x)&&a.indexOf(x)===i)}}
+ if(w.teams&&Array.isArray(w.teams.list)){const l=w.teams.list.slice(0,4).map(t=>({name:String(t&&t.name||'Team').replace(/[\u0000-\u001f]/g,' ').trim().slice(0,12)||'Team',color:/^#[0-9a-f]{6}$/i.test(t&&t.color)?t.color:'#ffffff'}));if(l.length>=2)out.teams={list:l,friendly:w.teams.friendly===true}}
  if(w.script){if(String(w.script).length>50000)return null;out.script=String(w.script)}for(const k of ['html','css'])if(w[k]){if(String(w[k]).length>20000)return null;out[k]=String(w[k])}return JSON.stringify(out).length>250000?null:out;
 }
 
@@ -334,7 +336,7 @@ async function api(req,res,p,url){
    if(limited(u.name,'gedit',60,3600000))return fail(res,429,'You are saving too fast. Try again later.');
    const name=String(b.name||'').trim().slice(0,30);if(!name)return fail(res,400,'Give your game a name.');
    const old=g.world||{},parts=Array.isArray(b.parts)&&b.parts.length?b.parts:old.parts;
-   const world=cleanWorld({parts,script:b.script,html:b.html,css:b.css,settings:old.settings});
+   const world=cleanWorld({parts,script:b.script,html:b.html,css:b.css,settings:old.settings,teams:old.teams});
    if(!world)return fail(res,400,'Those changes are invalid or too large (250 KB max).');
    let tb=null;if(b.thumb){tb=thumbBuf(b.thumb);if(!tb)return fail(res,400,'That thumbnail image is not valid.')}
    g.name=name;g.genre=String(b.genre||g.genre||'Adventure').slice(0,20);g.desc=String(b.desc||'').trim().slice(0,140)||'No description yet.';g.world=world;g.edited=Date.now();
@@ -444,6 +446,7 @@ function autoModScan(g){ // returns how many new reports it filed
  for(const p of (w.parts||[]).slice(0,500))if(p.name)addOff('part "'+String(p.name).slice(0,20)+'"',amFlagged(p.name,true));
  const hud=String(w.html||'').replace(/<[^>]*>/g,'\n').split('\n').map(x=>x.trim()).filter(x=>x.length>2).slice(0,500);
  for(const t of hud)addOff('HUD text',amFlagged(t,false));
+ for(const t of ((w.teams&&w.teams.list)||[]))addOff('team name',amFlagged(t.name,true));
  for(const t of amChunks(w.script))addOff('script text',amFlagged(t,false));
  for(const t of amChunks(w.css))addOff('CSS text',amFlagged(t,false));
  const seen=new Set();for(const [where,txt] of [['name',g.name],['description',g.desc],['HUD text',hud.join(' ')],...(w.parts||[]).slice(0,500).filter(p=>p.name).map(p=>['part name',p.name])]){for(const m of String(txt||'').matchAll(AM_BRANDS)){const b=m[0].toLowerCase();if(!seen.has(b)){seen.add(b);ip.push(m[0]+' (in '+where+')')}}}
@@ -495,7 +498,13 @@ function wsParse(c,room){
   if(op!==1)continue;
   const now=Date.now();if(now-c.t>1000){c.t=now;c.n=0}if(++c.n>40)continue;
   let m;try{m=JSON.parse(pl.toString())}catch(e){continue}
-  if(m.type==='send'){if(JSON.stringify(m.data===undefined?null:m.data).length>2000)continue;for(const o of room.clients)if(o!==c)wsSend(o,{type:'msg',from:c.name,data:m.data})}
+  if(m.type==='send'){if(JSON.stringify(m.data===undefined?null:m.data).length>2000)continue;
+   if(m.data&&typeof m.data==='object'&&m.data.hit!==undefined){ // a weapon hit: the target must be in this room, damage is capped, and nobody can send more than 12 a second
+    const v=String(m.data.hit),dm=Math.min(60,Math.round(+m.data.d||0));
+    if(dm<1||!room.clients.size||![...room.clients].some(o=>o!==c&&o.name===v))continue;
+    c.hits=(c.hits||[]).filter(x=>now-x<1000);if(c.hits.length>=12)continue;c.hits.push(now);
+    m.data={hit:v,d:dm,w:String(m.data.w||'').slice(0,10)};
+   }for(const o of room.clients)if(o!==c)wsSend(o,{type:'msg',from:c.name,data:m.data})}
   else if(m.type==='chat'){
    const t=String(m.text||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,200);if(!t)continue;
    if(c.kid&&t[0]==='/'){sysTo(c,'Commands are not available for players under 13.');continue}
@@ -582,9 +591,12 @@ srv.on('upgrade',(req,socket)=>{
  if(rg&&getBan(rg.bans,u.name)){wsSend(c,{type:'error',error:'You are banned from this game.'});return wsClose(c)}
  if(room.clients.size>=room.max){wsSend(c,{type:'error',error:'That server is full.'});return wsClose(c)}
  for(const o of [...room.clients])if(o.name===u.name){room.clients.delete(o);wsSend(o,{type:'error',error:'You joined from another tab.'});wsClose(o)}
+ { const tl=rg&&rg.world&&rg.world.teams&&rg.world.teams.list; // games with teams put each new player on the smallest team
+  if(tl&&tl.length){const cnt=tl.map(()=>0);for(const o of room.clients)if(o.team!=null&&cnt[o.team]!=null)cnt[o.team]++;c.team=cnt.indexOf(Math.min(...cnt))}
+ }
  room.clients.add(c);room.empty=0;
- wsSend(c,{type:'init',you:u.name,players:[...room.clients].map(x=>x.name),kid:c.kid,founders:[...room.clients].filter(x=>x.founder).map(x=>x.name),tiers:Object.fromEntries([...room.clients].filter(x=>x.tier).map(x=>[x.name,x.tier]))});
- for(const o of room.clients)if(o!==c)wsSend(o,{type:'join',player:u.name,tier:c.tier,founder:c.founder});
+ wsSend(c,{type:'init',team:c.team,teams:Object.fromEntries([...room.clients].filter(x=>x.team!=null).map(x=>[x.name,x.team])),you:u.name,players:[...room.clients].map(x=>x.name),kid:c.kid,founders:[...room.clients].filter(x=>x.founder).map(x=>x.name),tiers:Object.fromEntries([...room.clients].filter(x=>x.tier).map(x=>[x.name,x.tier]))});
+ for(const o of room.clients)if(o!==c)wsSend(o,{type:'join',player:u.name,tier:c.tier,founder:c.founder,team:c.team});
  socket.on('data',d=>{c.buf=Buffer.concat([c.buf,d]);if(c.buf.length>10000)return wsClose(c);wsParse(c,room)});
  const gone=()=>{if(room.clients.delete(c)){for(const o of room.clients)wsSend(o,{type:'leave',player:u.name});if(!room.clients.size)room.empty=Date.now()}};
  socket.on('end',()=>socket.end());socket.on('close',gone);socket.on('error',gone);
