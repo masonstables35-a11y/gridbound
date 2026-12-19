@@ -818,7 +818,7 @@ function play(host,world,opt){
 
  // pause menu and leaderboard
  let menuOpen=false;
- const menu=el('div','wsm'),card=el('div','wsm-card');menu.hidden=true;card.appendChild(el('h3','','Menu'));const plist=el('p','wsm-players');if(net)card.appendChild(plist);
+ const menu=el('div','wsm'),card=el('div','wsm-card');menu.hidden=true;card.appendChild(el('h3','','Menu'));const plist=el('p','wsm-players');if(net)card.appendChild(plist);if(opt.roomCode)card.appendChild(el('p','wsm-code','Private room code: '+opt.roomCode));
  const mbtn=(t,fn,cls)=>{const b=el('button','btn '+(cls||''),t);b.type='button';b.onclick=fn;card.appendChild(b)};
  mbtn('Resume',()=>toggleMenu(false),'green');mbtn('Respawn',()=>{respawn();toggleMenu(false)});mbtn('Leave game',()=>stopPlay());
  card.appendChild(el('p','wsm-ver','Workshop build '+BUILD));

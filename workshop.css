@@ -141,3 +141,5 @@ html.wsfs{overflow:hidden}
 .ws-pvempty{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#4a69a5;font-size:13px}
 .ws-ui-side{position:sticky;top:0}
 @media (max-width:760px){.ws-ui-cols{grid-template-columns:1fr}}
+
+.wsm-code{margin:0 0 4px;font-weight:bold;color:var(--ink);font-size:14px}

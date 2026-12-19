@@ -357,15 +357,22 @@ async function api(req,res,p,url){
    return send(res,200,{ok:1,earned,keyz:u.keyz||0});
   }
   if(m[2]==='servers'){
-   if(M==='GET')return send(res,200,{servers:[...rooms.values()].filter(r=>r.gameId===g.id).map(r=>({id:r.id,host:r.host,players:r.clients.size,max:r.max,names:[...r.clients].map(c=>c.name)}))});
+   if(M==='GET')return send(res,200,{servers:[...rooms.values()].filter(r=>r.gameId===g.id&&!r.priv).map(r=>({id:r.id,host:r.host,players:r.clients.size,max:r.max,names:[...r.clients].map(c=>c.name)}))});
    if(M==='POST'){
     if(!u)return fail(res,401,'Log in to start a server.');
     if(getBan(g.bans,u.name))return fail(res,403,'You are banned from this game.');
     if(!g.world)return fail(res,400,'This game has no playable content yet.');
+    if(b.code){ // join a private room with its code
+     if(limited(u.name,'rcode',15,600000))return fail(res,429,'Too many tries. Wait a few minutes and try again.');
+     const cd=String(b.code).toUpperCase().replace(/[^A-Z0-9]/g,''),r=[...rooms.values()].find(x=>x.priv&&x.code===cd&&x.gameId===g.id);
+     if(!r)return fail(res,404,'No private room has that code.');
+     return send(res,200,{id:r.id,code:r.code});
+    }
     if([...rooms.values()].filter(r=>r.host===u.name).length>=2)return fail(res,400,'You already have 2 servers running.');
     if(rooms.size>=500)return fail(res,503,'Too many servers are running. Try again soon.');
-    const r={id:crypto.randomBytes(5).toString('hex'),gameId:g.id,host:u.name,max:8,clients:new Set(),empty:Date.now()};
-    rooms.set(r.id,r);return send(res,200,{id:r.id});
+    const r={id:crypto.randomBytes(5).toString('hex'),gameId:g.id,host:u.name,max:8,clients:new Set(),empty:Date.now(),priv:b.private===true};
+    if(r.priv){do{r.code=roomCode()}while([...rooms.values()].some(x=>x.code===r.code))}
+    rooms.set(r.id,r);return send(res,200,{id:r.id,code:r.code||''});
    }
   }
   if(!m[2]&&M==='GET'){
@@ -416,7 +423,8 @@ function startSession(req,res,name){
 }
 
 // ---- Multiplayer: rooms + a small built-in WebSocket implementation (no packages needed) ----
-const rooms=new Map(); // id -> {id,gameId,host,max,clients:Set,empty}
+const rooms=new Map(); // id -> {id,gameId,host,max,clients:Set,empty,priv,code}
+const roomCode=()=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(const x of crypto.randomBytes(6))s+=A[x%32];return s}; // 6 letters and numbers, no look-alikes
 // ---- AutoMod bot: reads new and edited games and in-game chat, and files reports for staff to act on. It never bans, hides or deletes anything by itself. ----
 const AM_BRANDS=/\b(roblox|minecraft|mojang|fortnite|among\s*us|pok[eé]mon|pikachu|nintendo|super\s*mario|mario\s*kart|zelda|sonic\s+the\s+hedgehog|disney|marvel|pixar|spongebob|hello\s*kitty|legos?|five\s+nights\s+at\s+freddy'?s|fnaf|poppy\s+playtime|call\s+of\s+duty|grand\s+theft\s+auto|gta|geometry\s+dash|subway\s+surfers|temple\s+run|angry\s+birds|clash\s+royale|brawl\s+stars|genshin)\b/gi;
 function amFlagged(text,kid){ // the words the chat filter would hide in this text
