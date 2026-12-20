@@ -567,7 +567,7 @@ function closest(c,l,out){ // closest point on the solid, in the part's own (unr
  else out.set(clamp(l.x,-h[0],h[0]),clamp(l.y,-h[1],h[1]),clamp(l.z,-h[2],h[2]));
 }
 function stopPlay(silent){
- if(!PL)return;const H=PL;PL=null;H.dead=true;
+ if(!PL)return;const H=PL;PL=null;H.dead=true;musicStop();
  cancelAnimationFrame(H.raf);clearInterval(H.iv);clearInterval(H.bt);if(H.sb)H.sb.stop();H.timers.forEach(clearTimeout);H.ls.forEach(([t,e,f,o])=>t.removeEventListener(e,f,o));
  if(H.ro)H.ro.disconnect();try{H.r.dispose()}catch(e){}
  H.host.classList.remove('wsfull');document.documentElement.classList.remove('wsfs');
@@ -628,13 +628,19 @@ function makeAvatar(T,body,limb){
  av.userData.rig={la,ra,ll,rl,t:Math.random()*6,ph:0,walk:0,air:0,ag:0};
  return av;
 }
-// Footsteps: walk.mp3 plays once on every sway of the walk animation (each time the legs are at their widest)
+// Sound: footsteps (walk.mp3), the creator's background music, and the player's own volume sliders
 const STEP_VOL=.6,STEP_RANGE=70; // loudness of your own steps, and how far away (in game units) other players can still be heard
-let stepCtx=null,stepBuf=null,stepListener=null;
+const AUD_KEY='gb_audio',AUD={music:.7,sfx:.7}; // the player's own sliders, 0 to 1 (0 is off). Saved in the browser and used in every game
+try{const sv=JSON.parse(localStorage.getItem(AUD_KEY)||'{}');for(const k of ['music','sfx'])if(typeof sv[k]==='number'&&isFinite(sv[k]))AUD[k]=Math.min(1,Math.max(0,sv[k]))}catch(e){}
+let stepCtx=null,stepBuf=null,stepListener=null,sfxGain=null,musGain=null,musSrc=null,musTok=0,musLevel=.5;
+const audLevel=v=>v*v; // sliders feel more even this way
+function audApply(){if(!stepCtx)return;const t=stepCtx.currentTime;sfxGain.gain.setTargetAtTime(audLevel(AUD.sfx),t,.03);musGain.gain.setTargetAtTime(audLevel(AUD.music)*musLevel,t,.03)}
+function audSet(k,v){AUD[k]=Math.min(1,Math.max(0,+v||0));try{localStorage.setItem(AUD_KEY,JSON.stringify(AUD))}catch(e){}audApply()}
 function stepsInit(listener){
  stepListener=listener;
  if(stepCtx)return;
  try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;stepCtx=new AC();
+  sfxGain=stepCtx.createGain();musGain=stepCtx.createGain();sfxGain.connect(stepCtx.destination);musGain.connect(stepCtx.destination);audApply();
   fetch('walk.mp3').then(r=>{if(!r.ok)throw new Error('walk.mp3 '+r.status);return r.arrayBuffer()}).then(b=>stepCtx.decodeAudioData(b)).then(b=>{stepBuf=b}).catch(e=>console.warn('footsteps off:',e&&e.message||e));
   // browsers keep sound blocked until you click or press a key, so wake it on the first one
   const wake=()=>{if(stepCtx&&stepCtx.state!=='running')stepCtx.resume()};
@@ -642,19 +648,28 @@ function stepsInit(listener){
   wake();
  }catch(e){stepCtx=null}
 }
+function musicStop(){musTok++;if(musSrc){try{musSrc.stop()}catch(e){}musSrc=null}}
+function musicStart(url,vol){ // loops the game's background music until the player leaves
+ musicStop();if(!url||!stepCtx)return;
+ const tok=musTok;musLevel=Math.min(1,Math.max(.05,(+vol||50)/100));audApply();
+ fetch(url).then(r=>{if(!r.ok)throw new Error('music '+r.status);return r.arrayBuffer()}).then(b=>stepCtx.decodeAudioData(b)).then(buf=>{
+  if(tok!==musTok)return; // the game was left while the music was still loading
+  const s=stepCtx.createBufferSource();s.buffer=buf;s.loop=true;s.connect(musGain);s.start();musSrc=s;
+ }).catch(e=>console.warn('music off:',e&&e.message||e));
+}
 function footstep(av){
- if(!stepCtx||!stepBuf)return;
+ if(!stepCtx||!stepBuf||!AUD.sfx)return;
  let vol=STEP_VOL;
  if(av!==stepListener){if(!stepListener)return;const d=Math.hypot(av.position.x-stepListener.position.x,av.position.z-stepListener.position.z);vol=STEP_VOL*Math.max(0,1-d/STEP_RANGE);if(vol<.02)return} // other players get quieter with distance
  try{
   if(stepCtx.state!=='running'){stepCtx.resume();return} // still blocked: skip instead of queueing steps that would all play at once
   const s=stepCtx.createBufferSource(),g=stepCtx.createGain();
   s.buffer=stepBuf;s.playbackRate.value=.93+Math.random()*.14;g.gain.value=vol; // tiny pitch change so it does not sound like a machine
-  s.connect(g);g.connect(stepCtx.destination);s.start();
+  s.connect(g);g.connect(sfxGain);s.start();
  }catch(e){}
 }
 // R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
-const SWING=.60; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
+const SWING=.0.65 how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
 function animateAvatar(av,dt,moving,onGround){
  const R=av.userData.rig;if(!R)return;
  dt=Math.min(Math.max(dt,0),.1);const k=Math.min(1,dt*12);
@@ -789,7 +804,7 @@ function play(host,world,opt){
  const s2=sun.shadow.camera;s2.left=s2.bottom=-90;s2.right=s2.top=90;s2.near=1;s2.far=300;sc.add(sun,sun.target);
  const cam=new T.PerspectiveCamera(65,1,.1,1500);
  const G=geometries(T),cols=[];let spawn=null;
- const av=makeAvatar(T,0x2f7bff,0xffd23f);stepsInit(av);
+ const av=makeAvatar(T,0x2f7bff,0xffd23f);stepsInit(av);musicStart(opt.music,opt.musicVol);
  if(opt.you&&opt.you!=='Guest'){const tg=nameTag(T,opt.you,opt.tier||'',!!opt.founder,teamCol(myTeam));av.userData.tag=tg;av.add(tg)}
  av.visible=false;sc.add(av);
  const pos=new T.Vector3();let sp=[0,4,0];
@@ -1013,7 +1028,14 @@ function play(host,world,opt){
  let menuOpen=false;
  const menu=el('div','wsm'),card=el('div','wsm-card');menu.hidden=true;card.appendChild(el('h3','','Menu'));const plist=el('p','wsm-players');if(net)card.appendChild(plist);if(opt.roomCode)card.appendChild(el('p','wsm-code','Private room code: '+opt.roomCode));
  const mbtn=(t,fn,cls)=>{const b=el('button','btn '+(cls||''),t);b.type='button';b.onclick=fn;card.appendChild(b)};
- mbtn('Resume',()=>toggleMenu(false),'green');mbtn('Respawn',()=>{respawn();toggleMenu(false)});mbtn('Leave game',()=>stopPlay());
+ mbtn('Resume',()=>toggleMenu(false),'green');mbtn('Respawn',()=>{respawn();toggleMenu(false)});
+ card.appendChild(el('h4','ws-h4','Sound')); // the player's own volume sliders (0 is off)
+ for(const [k,lab] of [['music','Music'],['sfx','Sound effects (walking)']]){
+  if(k==='music'&&!opt.music)continue;
+  const sw=el('div','wsm-sl'),sl=el('label','',lab),si=el('input'),so=el('span','wsm-pc');si.type='range';si.min=0;si.max=100;si.step=5;si.value=Math.round(AUD[k]*100);si.id='wsm-'+k;sl.htmlFor=si.id;
+  const sh=()=>{so.textContent=+si.value?si.value+'%':'Off'};sh();si.oninput=()=>{audSet(k,si.value/100);sh()};
+  sw.append(sl,so,si);card.appendChild(sw)}
+ mbtn('Leave game',()=>stopPlay());
  card.appendChild(el('p','wsm-ver','Workshop build '+BUILD));
  menu.appendChild(card);host.appendChild(menu);
  function toggleMenu(v){
@@ -1552,6 +1574,15 @@ async function openPublish(){
  tf.onchange=async()=>{er.textContent='';if(!tf.files[0])return;try{thumb=await imageToThumb(tf.files[0]);pv.src=thumb;pv.hidden=false;tn.textContent='Using your uploaded image.';tr.hidden=false}catch(x){er.textContent=x.message;tf.value=''}};
  tr.onclick=()=>{thumb=captureStudio();tf.value='';tr.hidden=true;if(thumb){pv.src=thumb;pv.hidden=false;tn.textContent='Using your current Workshop view. Upload an image to use your own instead.'}else{pv.hidden=true;tn.textContent='Upload an image to use as the thumbnail.'}};
  tw.append(tl,pv,tf,tn,tr);f.appendChild(tw);
+const fileToDataUrl=f=>new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).replace(/^data:[^;]*;/,'data:audio/mpeg;'));fr.onerror=()=>no(new Error('Could not read that music file.'));fr.readAsDataURL(f)});
+ let music=null,musicVol=S.edit&&S.edit.mvol?S.edit.mvol:50,dropMusic=false; // background music (optional)
+ const mw=el('div','ws-row'),ml=el('label','','Background music (optional)'),mf=el('input'),mn=el('p','ws-hint',S.edit&&S.edit.music?'This game already has music. Choose a new MP3 to replace it.':'MP3 only, up to 3 MB. It loops while people play. Only use music you made or have the right to use.'),mp=el('audio'),mvl=el('label','','Music loudness'),mv=el('input'),mr=el('button','ws-btn','Remove music');
+ mf.type='file';mf.accept='audio/mpeg,.mp3';mf.id='wspub-music';ml.htmlFor=mf.id;mp.controls=true;mp.hidden=true;mp.style.width='100%';
+ mv.type='range';mv.min=5;mv.max=100;mv.step=5;mv.value=musicVol;mv.id='wspub-mv';mvl.htmlFor=mv.id;mv.oninput=()=>{musicVol=+mv.value;mp.volume=musicVol/100};
+ mr.type='button';mr.hidden=!(S.edit&&S.edit.music);
+ mf.onchange=()=>{er.textContent='';const x=mf.files[0];music=null;mp.hidden=true;if(!x)return;if(!/\.mp3$/i.test(x.name)&&x.type!=='audio/mpeg'){er.textContent='Please choose an MP3 file.';mf.value='';return}if(x.size>3145728){er.textContent='That file is too big. The limit is 3 MB.';mf.value='';return}music=x;dropMusic=false;if(mp.dataset.u)URL.revokeObjectURL(mp.dataset.u);mp.dataset.u=URL.createObjectURL(x);mp.src=mp.dataset.u;mp.volume=musicVol/100;mp.hidden=false};
+ mr.onclick=()=>{dropMusic=true;music=null;mf.value='';mp.hidden=true;mr.hidden=true;mn.textContent='The music will be removed when you save.'};
+ mw.append(ml,mf,mn,mp,mvl,mv,mr);f.appendChild(mw);
  const gn=field('Genre',el('select'));['Adventure','Action','Racing','Puzzle','Simulation','Social'].forEach(g=>{const o=el('option','',g);o.value=g;gn.appendChild(o)});
  const ds=field('Description',el('textarea'));ds.rows=2;ds.maxLength=140;if(S.edit){gn.value=S.edit.genre||'Adventure';ds.value=S.edit.desc==='No description yet.'?'':S.edit.desc}
  const er=el('p','err');f.appendChild(er);
@@ -1563,14 +1594,22 @@ async function openPublish(){
   try{
    const r=await fetch(S.edit?'/api/games/'+S.edit.id+'/edit':'/api/games',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:nm.value,genre:gn.value,desc:ds.value,thumb:thumb||undefined,world:compileWorld(S.doc)})});
    const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Something went wrong.');
-   if(S.edit){const ed=S.edit;ed.clean=true;try{localStorage.removeItem(KEY+'_e_'+ed.id)}catch(e){}toast('Your changes are saved.');if(ed.onSaved)ed.onSaved(ed.id);else location.hash='#game/'+ed.id;return}
-   toast('Published. Anyone can find it now.');location.hash='#game/'+j.game.id;
+   let mErr='';{ // the music goes up separately, once the game itself is saved
+    const gid=S.edit?S.edit.id:j.game.id,hadM=!!(S.edit&&S.edit.music),pl={};
+    if(music){pl.audio=await fileToDataUrl(music).catch(x=>{mErr=x.message;return null});pl.vol=musicVol;if(!pl.audio)delete pl.audio}
+    else if(dropMusic)pl.remove=true;
+    else if(hadM&&musicVol!==(S.edit.mvol||50))pl.vol=musicVol;
+    if(Object.keys(pl).length){try{const mr2=await fetch('/api/games/'+gid+'/music',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pl)});const mj=await mr2.json().catch(()=>({}));if(!mr2.ok)mErr=mj.error||'The music could not be saved.'}catch(x){mErr='The music could not be saved.'}}
+   }
+   if(S.edit){const ed=S.edit;ed.clean=true;try{localStorage.removeItem(KEY+'_e_'+ed.id)}catch(e){}toast(mErr?'Saved, but the music was not added: '+mErr:'Your changes are saved.');if(ed.onSaved)ed.onSaved(ed.id);else location.hash='#game/'+ed.id;return}
+   toast(mErr?'Published, but the music was not added: '+mErr:'Published. Anyone can find it now.');location.hash='#game/'+j.game.id;
   }catch(x){er.textContent=x.message;ok.disabled=false}
  };
 }
 
 window.Workshop={
  mount,unmount,play,stopPlay,imageToThumb,buildMap,compileWorld,worldToDoc,
+ audio:{get:()=>({music:AUD.music,sfx:AUD.sfx}),set:audSet},
  /* the current game as plain data, ready for publishing in the next stage */
  getGame(){return S?JSON.parse(JSON.stringify(S.doc)):JSON.parse(localStorage.getItem(KEY)||'null')}
 };

@@ -2,6 +2,7 @@
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const PORT=process.env.PORT||3000, DIR=process.env.DATA_DIR||process.env.RAILWAY_VOLUME_MOUNT_PATH||__dirname, FILE=path.join(DIR,'gridbound-data.json');
 try{fs.mkdirSync(path.join(DIR,'thumbs'),{recursive:true})}catch(e){}
+try{fs.mkdirSync(path.join(DIR,'music'),{recursive:true})}catch(e){}
 if(DIR===__dirname&&process.env.RAILWAY_ENVIRONMENT_NAME)console.warn('WARNING: no volume attached. Accounts and games will be erased on every deploy. Add a Railway volume (see README) to keep them.');
 else console.log('Saving data to '+FILE);
 let db={users:{},sessions:{},games:[],chats:{},gchat:[],reports:[],bans:{},mods:[],modlog:[],news:{text:'',at:0},nextId:1};
@@ -136,14 +137,23 @@ function gameBanUser(actor,g,name,until,reason){
  kickEverywhere(t.name,'You were banned from this game '+banText(b),g.id);
  save();return null;
 }
-const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!g.world,kind:g.world?'workshop':'html',thumb:!!g.thumb,tv:g.thumbAt||0});
+const pub=g=>({id:g.id,name:g.name,by:g.by,genre:g.genre,desc:g.desc,plays:g.plays,playable:!!g.world,kind:g.world?'workshop':'html',thumb:!!g.thumb,tv:g.thumbAt||0,music:!!g.music,mv:g.musicAt||0,mvol:g.musicVol||50});
 const ckey=(a,b)=>[a.toLowerCase(),b.toLowerCase()].sort().join('|');
 const mutual=(u,n)=>{const o=db.users[n.toLowerCase()];return !!o&&u.friends.includes(o.name)&&o.friends.includes(u.name)};
-function body(req){return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>600000){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
+function body(req,max){max=max||600000;return new Promise((ok,no)=>{let d='',n=0;req.on('data',c=>{n+=c.length;if(n>max){no(new Error('too big'));req.destroy()}else d+=c});req.on('end',()=>{try{ok(d?JSON.parse(d):{})}catch(e){no(e)}});req.on('error',no)})}
 
 const WMATS=['Plastic','Metal','Matte','Neon','Glass','Ice','Chrome'],WTYPES=['block','sphere','cylinder','wedge'];
 const n3=(a,d,lo,hi)=>Array.isArray(a)&&a.length===3?a.map(v=>{v=+v;return isFinite(v)?Math.min(hi,Math.max(lo,v)):d}):[d,d,d];
 const thumbPath=id=>path.join(DIR,'thumbs',id+'.jpg');
+const musicPath=id=>path.join(DIR,'music',id+'.mp3');
+function musicBuf(s){ // background music: an MP3 sent as a data URL, 3 MB at most
+ if(typeof s!=='string'||s.length>4300000)return null;
+ const m=s.match(/^data:audio\/(?:mpeg|mp3);base64,([A-Za-z0-9+\/=]+)$/);if(!m)return null;
+ const b=Buffer.from(m[1],'base64');
+ if(b.length<1000||b.length>3145728)return null;
+ const id3=b[0]===0x49&&b[1]===0x44&&b[2]===0x33,sync=b[0]===0xFF&&(b[1]&0xE0)===0xE0; // real MP3s start with an ID3 tag or an MPEG frame
+ return id3||sync?b:null;
+}
 function thumbBuf(s){ // accepts a JPEG data URL (the browser always converts uploads to a small JPEG)
  if(typeof s!=='string'||s.length>150000)return null;
  const m=s.match(/^data:image\/jpeg;base64,([A-Za-z0-9+\/=]+)$/);if(!m)return null;
@@ -174,7 +184,7 @@ function cleanWorld(w){
 async function api(req,res,p,url){
  const ip=req.headers['x-forwarded-for']?.split(',')[0].trim()||req.socket.remoteAddress, M=req.method, u=me(req);
  if(u)online.set(u.name.toLowerCase(),Date.now());
- let b={};if(M==='POST'||M==='DELETE')try{b=await body(req)}catch(e){return fail(res,400,'Bad request.')}
+ let b={};if(M==='POST'||M==='DELETE')try{b=await body(req,/^games\/\w+\/music$/.test(p)?4500000:0)}catch(e){return fail(res,400,'Bad request.')}
  if(p==='me'){const raw=meRaw(req),bb=raw&&siteBan(raw.name);return send(res,200,{user:u?self(u):null,banned:bb?{until:bb.until,reason:bb.reason}:null})}
  if(p==='signup'&&M==='POST'){
   if(limited(ip,'su',5,3600000))return fail(res,429,'Too many sign-ups. Try again later.');
@@ -317,7 +327,7 @@ async function api(req,res,p,url){
   if(tb){try{fs.writeFileSync(thumbPath(g.id),tb);g.thumb=true;g.thumbAt=Date.now()}catch(e){console.error('thumb save failed',e)}}
   db.games.push(g);autoModScan(g);save();return send(res,200,{game:pub(g)});
  }
- let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard|thumb|bans|edit)(?:\/(\w+))?)?$/);
+ let m=p.match(/^games\/(\w+)(?:\/(play|report|servers|ping|leaderboard|thumb|bans|edit|music)(?:\/(\w+))?)?$/);
  if(m){
   const g=db.games.find(x=>x.id===m[1]);if(!g)return fail(res,404,'That game does not exist.');
   if(m[3]&&m[2]!=='bans')return fail(res,404,'Not found.');
@@ -327,7 +337,21 @@ async function api(req,res,p,url){
    if(M==='POST'){const until=parseDur(b.duration);if(until===null)return fail(res,400,'Choose how long the ban lasts.');const er=gameBanUser(u,g,b.name,until,b.reason);if(er)return fail(res,400,er);return send(res,200,{ok:1})}
    if(M==='DELETE'&&m[3]){const k=m[3].toLowerCase();if(!g.bans||!g.bans[k])return fail(res,404,'That player is not banned from this game.');delete g.bans[k];save();return send(res,200,{ok:1})}
   }
- if(m[2]==='thumb'&&M==='GET'){
+ if(m[2]==='music'&&M==='GET'){
+   if(!g.music)return fail(res,404,'No music.');
+   return fs.readFile(musicPath(g.id),(e,d)=>{if(e){res.writeHead(404);return res.end()}res.writeHead(200,{'Content-Type':'audio/mpeg','Content-Length':d.length,'Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'});res.end(d)});
+  }
+  if(m[2]==='music'&&M==='POST'){ // the creator adds, replaces or removes the game's background music; GRIDBOUND staff can remove it
+   if(!u)return fail(res,401,'Log in first.');
+   const own=u.name===g.by;
+   if(b.remove){if(!own&&!isStaff(u))return fail(res,403,'Only the creator can change the music.');if(!own)logMod(u.name,'removed game music',g.name,'by '+g.by);fs.unlink(musicPath(g.id),()=>{});g.music=false;g.musicAt=Date.now();save();return send(res,200,{ok:1,game:pub(g)})}
+   if(!own)return fail(res,403,'Only the creator can change the music.');
+   if(limited(u.name,'gmusic',20,3600000))return fail(res,429,'You are changing music too fast. Try again later.');
+   if(b.audio){const mb=musicBuf(b.audio);if(!mb)return fail(res,400,'That music file is not valid. Use an MP3 up to 3 MB.');try{fs.writeFileSync(musicPath(g.id),mb)}catch(e){return fail(res,500,'Could not save the music.')}g.music=true;g.musicAt=Date.now()}
+   if(b.vol!==undefined){const v=+b.vol;if(isFinite(v))g.musicVol=Math.min(100,Math.max(5,Math.round(v)))}
+   save();return send(res,200,{ok:1,game:pub(g)});
+  }
+  if(m[2]==='thumb'&&M==='GET'){
    if(!g.thumb)return fail(res,404,'No thumbnail.');
    return fs.readFile(thumbPath(g.id),(e,d)=>{if(e){res.writeHead(404);return res.end()}res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'});res.end(d)});
   }
@@ -398,7 +422,7 @@ async function api(req,res,p,url){
    if(db.reports.some(r=>r.status==='open'&&r.type==='game'&&r.by===u.name&&r.targetId===g.id))return fail(res,400,'You already reported this game. Staff will review it.');
    g.reports++;addReport({type:'game',targetId:g.id,target:g.name,owner:g.by,by:u.name,reason:b.reason,details});return send(res,200,{ok:1});
   }
-  if(!m[2]&&M==='DELETE'){if(!u||(u.name!==g.by&&!isStaff(u)))return fail(res,403,'You can only delete your own games.');if(u.name!==g.by)logMod(u.name,'deleted game',g.name,'by '+g.by);db.games=db.games.filter(x=>x!==g);fs.unlink(thumbPath(g.id),()=>{});save();return send(res,200,{ok:1})}
+  if(!m[2]&&M==='DELETE'){if(!u||(u.name!==g.by&&!isStaff(u)))return fail(res,403,'You can only delete your own games.');if(u.name!==g.by)logMod(u.name,'deleted game',g.name,'by '+g.by);db.games=db.games.filter(x=>x!==g);fs.unlink(thumbPath(g.id),()=>{});fs.unlink(musicPath(g.id),()=>{});save();return send(res,200,{ok:1})}
  }
  if(p.startsWith('friends')||p.startsWith('chat')){
   if(!u)return fail(res,401,'Log in first.');

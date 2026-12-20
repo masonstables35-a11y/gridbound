@@ -163,3 +163,9 @@ html.wsfs{overflow:hidden}
 .ws-teams[hidden]{display:none}
 .ws-teamrow{display:grid;grid-template-columns:1fr 64px auto;gap:6px;align-items:center;margin:4px 0}
 .ws-teamrow input[type=text]{width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit}
+/* sound sliders (game menu and Settings page) */
+.wsm-sl{display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-items:center;margin:4px 0}
+.wsm-sl label{margin:0;font-weight:bold;font-size:13px;color:var(--ink)}
+.wsm-sl input{grid-column:1/-1;width:100%}
+.wsm-pc{font-size:12px;color:#4a69a5;min-width:2.5em;text-align:right}
+.ws-dlg audio{display:block;margin:6px 0}

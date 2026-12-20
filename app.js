@@ -179,7 +179,8 @@ async friends(){
   (chatWith?panel('Chat with '+esc(chatWith),`<div class="chat" id="cl"></div><form class="chatform" id="mf"><input type="text" id="mt" maxlength="200" aria-label="Message" autocomplete="off"><button class="btn small">Send</button></form>`):'')},
 async settings(){
  if(!user)return needLogin();
- return panel('Settings',`<p>Signed in as <b>${esc(user.name)}</b>.</p><button class="btn" id="out">Log out</button>`)},
+ return panel('Settings',`<p>Signed in as <b>${esc(user.name)}</b>.</p><button class="btn" id="out">Log out</button>`)+
+ panel('Sound',`<div class="form"><div class="wsm-sl"><label for="snMusic">Music</label><span class="wsm-pc" id="snMusicV"></span><input type="range" id="snMusic" min="0" max="100" step="5"></div><div class="wsm-sl"><label for="snSfx">Sound effects (like walking)</label><span class="wsm-pc" id="snSfxV"></span><input type="range" id="snSfx" min="0" max="100" step="5"></div><p class="note">Slide to 0 to turn it off. You can also change this in a game: press Esc to open the menu.</p></div>`)},
 async account(){
  if(!user)return needLogin();
  const mine=(await api('GET','games?by='+encodeURIComponent(user.name))).games;
@@ -224,14 +225,14 @@ const noPlay=()=>cur.kind==='html'?'This game used the old player. Its creator n
 function solo(){
  if(!cur.playable)return $('#stage').innerHTML=none(noPlay());
  leave();$('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
- Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,tier:user?user.tier:'',founder:!!(user&&user.founder)});
+ Workshop.play($('#wsplay'),cur.world,{you:user?user.name:'Guest',gameId:cur.id,music:cur.music?'/api/games/'+cur.id+'/music?v='+cur.mv:'',musicVol:cur.mvol,tier:user?user.tier:'',founder:!!(user&&user.founder)});
  api('POST','games/'+cur.id+'/play').catch(()=>{});
 }
 let roomCode='',wsEdit=null;
 function mountWorld(m){
  $('#stage').innerHTML='<div class="wsplay" id="wsplay"></div>';
  const send=d=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'send',data:d}))};
- net=Workshop.play($('#wsplay'),cur.world,{you:m.you,team:m.team,gameId:cur.id,roomCode,tier:user?user.tier:'',founder:!!(user&&user.founder),net:{players:m.players,teams:state.teams,tiers:state.tiers,founders:state.founders,send,kid:!!m.kid,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
+ net=Workshop.play($('#wsplay'),cur.world,{you:m.you,team:m.team,gameId:cur.id,music:cur.music?'/api/games/'+cur.id+'/music?v='+cur.mv:'',musicVol:cur.mvol,roomCode,tier:user?user.tier:'',founder:!!(user&&user.founder),net:{players:m.players,teams:state.teams,tiers:state.tiers,founders:state.founders,send,kid:!!m.kid,chat:t=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({type:'chat',text:t}))}},onStop:()=>{leave();render()}});
 }
 const srvMsg=t=>{const e=$('#srvmsg');if(e)e.textContent=t||''};
 async function refreshServers(){
@@ -302,6 +303,7 @@ function wire(){
  on('#nf','#nerr',async()=>{await api('POST','admin/news',{text:$('#nt').value});toast('News updated.');tickStats()});
  on('#gbf','#gbe',async()=>{await api('POST','games/'+cur.id+'/bans',{name:$('#gbn').value,duration:$('#gbd').value,reason:$('#gbr').value});toast('Player banned from this game.');render(true)});
  const pq=$('#plq');if(pq)pq.addEventListener('input',drawPlayers);if($('#admPl'))showAdminTab(adminTab);
+ if(window.Workshop&&Workshop.audio){const a=Workshop.audio.get();for(const [k,id] of [['music','#snMusic'],['sfx','#snSfx']]){const i=$(id);if(!i)continue;const o2=$(id+'V'),sh=()=>{o2.textContent=+i.value?i.value+'%':'Off'};i.value=Math.round(a[k]*100);sh();i.oninput=()=>{Workshop.audio.set(k,i.value/100);sh()}}}
  const o=$('#out');if(o)o.onclick=async()=>{await api('POST','logout');user=null;toast('Logged out');go('home')};
 }
 document.addEventListener('click',async e=>{
