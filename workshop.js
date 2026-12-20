@@ -628,6 +628,26 @@ function makeAvatar(T,body,limb){
  av.userData.rig={la,ra,ll,rl,t:Math.random()*6,ph:0,walk:0,air:0,ag:0};
  return av;
 }
+// Footsteps: walk.mp3 plays once on every sway of the walk animation (each time the legs are at their widest)
+const STEP_VOL=.6,STEP_RANGE=70; // loudness of your own steps, and how far away (in game units) other players can still be heard
+let stepCtx=null,stepBuf=null,stepListener=null;
+function stepsInit(listener){
+ stepListener=listener;
+ if(stepCtx)return;
+ try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;stepCtx=new AC();
+  fetch('walk.mp3').then(r=>r.arrayBuffer()).then(b=>stepCtx.decodeAudioData(b)).then(b=>{stepBuf=b}).catch(()=>{})}catch(e){stepCtx=null}
+}
+function footstep(av){
+ if(!stepCtx||!stepBuf)return;
+ let vol=STEP_VOL;
+ if(av!==stepListener){if(!stepListener)return;const d=Math.hypot(av.position.x-stepListener.position.x,av.position.z-stepListener.position.z);vol=STEP_VOL*Math.max(0,1-d/STEP_RANGE);if(vol<.02)return} // other players get quieter with distance
+ try{
+  if(stepCtx.state==='suspended')stepCtx.resume();
+  const s=stepCtx.createBufferSource(),g=stepCtx.createGain();
+  s.buffer=stepBuf;s.playbackRate.value=.93+Math.random()*.14;g.gain.value=vol; // tiny pitch change so it does not sound like a machine
+  s.connect(g);g.connect(stepCtx.destination);s.start();
+ }catch(e){}
+}
 // R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
 const SWING=.55; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
 function animateAvatar(av,dt,moving,onGround){
@@ -636,7 +656,7 @@ function animateAvatar(av,dt,moving,onGround){
  R.t+=dt;R.ag=onGround?0:R.ag+dt;
  const air=R.ag>.12?1:0;
  R.air+=(air-R.air)*k;R.walk+=((moving&&!air?1:0)-R.walk)*k;
- if(moving&&!air)R.ph+=dt*9;
+ if(moving&&!air){R.ph+=dt*9;const st=Math.floor((R.ph-Math.PI/2)/Math.PI);if(R.st===undefined)R.st=st;if(st!==R.st){R.st=st;footstep(av)}}else R.st=undefined; // a step every half swing
  const sw=Math.sin(R.ph),id=Math.sin(R.t*1.7),A=1-R.air,w=R.walk;
  R.la.rotation.x=(sw*w*SWING+id*.07*(1-w))*A-2.7*R.air;
  R.ra.rotation.x=(-sw*w*SWING-id*.07*(1-w))*A-2.7*R.air;
@@ -764,7 +784,7 @@ function play(host,world,opt){
  const s2=sun.shadow.camera;s2.left=s2.bottom=-90;s2.right=s2.top=90;s2.near=1;s2.far=300;sc.add(sun,sun.target);
  const cam=new T.PerspectiveCamera(65,1,.1,1500);
  const G=geometries(T),cols=[];let spawn=null;
- const av=makeAvatar(T,0x2f7bff,0xffd23f);
+ const av=makeAvatar(T,0x2f7bff,0xffd23f);stepsInit(av);
  if(opt.you&&opt.you!=='Guest'){const tg=nameTag(T,opt.you,opt.tier||'',!!opt.founder,teamCol(myTeam));av.userData.tag=tg;av.add(tg)}
  av.visible=false;sc.add(av);
  const pos=new T.Vector3();let sp=[0,4,0];
