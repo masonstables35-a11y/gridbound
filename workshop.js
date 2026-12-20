@@ -635,28 +635,33 @@ function stepsInit(listener){
  stepListener=listener;
  if(stepCtx)return;
  try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;stepCtx=new AC();
-  fetch('walk.mp3').then(r=>r.arrayBuffer()).then(b=>stepCtx.decodeAudioData(b)).then(b=>{stepBuf=b}).catch(()=>{})}catch(e){stepCtx=null}
+  fetch('walk.mp3').then(r=>{if(!r.ok)throw new Error('walk.mp3 '+r.status);return r.arrayBuffer()}).then(b=>stepCtx.decodeAudioData(b)).then(b=>{stepBuf=b}).catch(e=>console.warn('footsteps off:',e&&e.message||e));
+  // browsers keep sound blocked until you click or press a key, so wake it on the first one
+  const wake=()=>{if(stepCtx&&stepCtx.state!=='running')stepCtx.resume()};
+  for(const ev of ['pointerdown','keydown','touchstart'])window.addEventListener(ev,wake,{passive:true});
+  wake();
+ }catch(e){stepCtx=null}
 }
 function footstep(av){
  if(!stepCtx||!stepBuf)return;
  let vol=STEP_VOL;
  if(av!==stepListener){if(!stepListener)return;const d=Math.hypot(av.position.x-stepListener.position.x,av.position.z-stepListener.position.z);vol=STEP_VOL*Math.max(0,1-d/STEP_RANGE);if(vol<.02)return} // other players get quieter with distance
  try{
-  if(stepCtx.state==='suspended')stepCtx.resume();
+  if(stepCtx.state!=='running'){stepCtx.resume();return} // still blocked: skip instead of queueing steps that would all play at once
   const s=stepCtx.createBufferSource(),g=stepCtx.createGain();
   s.buffer=stepBuf;s.playbackRate.value=.93+Math.random()*.14;g.gain.value=vol; // tiny pitch change so it does not sound like a machine
   s.connect(g);g.connect(stepCtx.destination);s.start();
  }catch(e){}
 }
 // R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
-const SWING=.55; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
+const SWING=.60; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
 function animateAvatar(av,dt,moving,onGround){
  const R=av.userData.rig;if(!R)return;
  dt=Math.min(Math.max(dt,0),.1);const k=Math.min(1,dt*12);
  R.t+=dt;R.ag=onGround?0:R.ag+dt;
  const air=R.ag>.12?1:0;
  R.air+=(air-R.air)*k;R.walk+=((moving&&!air?1:0)-R.walk)*k;
- if(moving&&!air){R.ph+=dt*9;const st=Math.floor((R.ph-Math.PI/2)/Math.PI);if(R.st===undefined)R.st=st;if(st!==R.st){R.st=st;footstep(av)}}else R.st=undefined; // a step every half swing
+ if(moving&&!air){R.ph+=dt*9;const st=Math.floor((R.ph-Math.PI/2)/Math.PI);if(R.st===undefined)R.st=st;if(st!==R.st){R.st=st;footstep(av)}} // a step every half swing
  const sw=Math.sin(R.ph),id=Math.sin(R.t*1.7),A=1-R.air,w=R.walk;
  R.la.rotation.x=(sw*w*SWING+id*.07*(1-w))*A-2.7*R.air;
  R.ra.rotation.x=(-sw*w*SWING-id*.07*(1-w))*A-2.7*R.air;
