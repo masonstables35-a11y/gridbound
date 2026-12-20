@@ -629,7 +629,7 @@ function makeAvatar(T,body,limb){
  return av;
 }
 // R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
-const SWING=.75; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
+const SWING=.55; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
 function animateAvatar(av,dt,moving,onGround){
  const R=av.userData.rig;if(!R)return;
  dt=Math.min(Math.max(dt,0),.1);const k=Math.min(1,dt*12);
