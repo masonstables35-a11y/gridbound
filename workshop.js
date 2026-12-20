@@ -642,6 +642,8 @@ function stepsInit(listener){
  try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;stepCtx=new AC();
   sfxGain=stepCtx.createGain();musGain=stepCtx.createGain();sfxGain.connect(stepCtx.destination);musGain.connect(stepCtx.destination);audApply();
   fetch('walk.mp3').then(r=>{if(!r.ok)throw new Error('walk.mp3 '+r.status);return r.arrayBuffer()}).then(b=>stepCtx.decodeAudioData(b)).then(b=>{stepBuf=b}).catch(e=>console.warn('footsteps off:',e&&e.message||e));
+  try{Object.assign(sfxBuf,synthSounds(stepCtx))}catch(e){}
+  for(const [k,f] of Object.entries(SFX_FILES))fetch(f).then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()}).then(b=>stepCtx.decodeAudioData(b)).then(buf=>{if(k==='gun')sfxBuf.gun=sfxBuf.rifle=sfxBuf.shotgun=buf;else sfxBuf[k]=buf}).catch(()=>{}); // a missing file just keeps the built-in sound
   // browsers keep sound blocked until you click or press a key, so wake it on the first one
   const wake=()=>{if(stepCtx&&stepCtx.state!=='running')stepCtx.resume()};
   for(const ev of ['pointerdown','keydown','touchstart'])window.addEventListener(ev,wake,{passive:true});
@@ -657,17 +659,39 @@ function musicStart(url,vol){ // loops the game's background music until the pla
   const s=stepCtx.createBufferSource();s.buffer=buf;s.loop=true;s.connect(musGain);s.start();musSrc=s;
  }).catch(e=>console.warn('music off:',e&&e.message||e));
 }
-function footstep(av){
- if(!stepCtx||!stepBuf||!AUD.sfx)return;
- let vol=STEP_VOL;
- if(av!==stepListener){if(!stepListener)return;const d=Math.hypot(av.position.x-stepListener.position.x,av.position.z-stepListener.position.z);vol=STEP_VOL*Math.max(0,1-d/STEP_RANGE);if(vol<.02)return} // other players get quieter with distance
+// Game sounds. Put files next to index.html to use your own (sword-draw.mp3, sword-swing.mp3, gun.mp3, jump.mp3, death.mp3).
+// Any file that is missing is replaced by a simple built-in sound, so everything makes noise right away.
+const SFX_FILES={draw:'sword-draw.mp3',swing:'sword-swing.mp3',gun:'gun.mp3',jump:'jump.mp3',death:'death.mp3'};
+const SFX_LOUD={draw:.5,swing:.55,gun:.6,jump:.45,death:.7},SFX_RANGE={draw:50,swing:60,gun:140,jump:50,death:100}; // how loud each is, and how far away other players can hear it
+const GUNSND={pistol:'gun',rifle:'rifle',shotgun:'shotgun'},sfxBuf={};
+function synthSounds(ctx){
+ const sr=ctx.sampleRate,TAU=Math.PI*2,nz=()=>Math.random()*2-1;
+ const mk=(secs,fn)=>{const n=Math.floor(sr*secs),b=ctx.createBuffer(1,n,sr),d=b.getChannelData(0);for(let i=0;i<n;i++){const v=fn(i/sr,i/n);d[i]=v>1?1:v<-1?-1:v}return b};
+ const boom=(secs,decay,bass,hiss)=>{let ph=0;return mk(secs,t=>{ph+=TAU*(45+bass*Math.exp(-t*22))/sr;return(nz()*hiss+Math.sin(ph)*.9)*Math.exp(-t*decay)})};
+ let lp=0;
+ return{
+  swing:(lp=0,mk(.28,(t,p)=>{lp+=(.08+.5*Math.sin(Math.PI*p))*(nz()-lp);return lp*Math.pow(Math.sin(Math.PI*p),1.5)*1.7})),
+  draw:(lp=0,mk(.42,(t,p)=>{lp+=.15*(nz()-lp);const scrape=(nz()-lp)*Math.min(1,p*14)*Math.pow(1-p,1.4)*.8,ring=t>.2?Math.sin(TAU*2800*(t-.2))*Math.exp(-(t-.2)*14)*.4:0;return scrape+ring})),
+  gun:boom(.3,26,130,1),
+  rifle:boom(.2,40,90,.9),
+  shotgun:boom(.55,13,170,1.1),
+  jump:(lp=0,mk(.2,(t,p)=>{lp+=TAU*(260+280*p)/sr;return Math.sin(lp)*Math.pow(1-p,1.5)*.6})),
+  death:(lp=0,mk(.75,(t,p)=>{lp+=TAU*(60+360*Math.exp(-t*3.2))/sr;return(Math.sin(lp)*.8+nz()*.25*Math.exp(-t*6))*Math.pow(1-p,1.2)}))
+ };
+}
+function sfxPlay(buf,av,loud,range,vary){
+ if(!stepCtx||!buf||!av||!AUD.sfx)return;
+ let vol=loud;
+ if(av!==stepListener){if(!stepListener)return;const d=Math.hypot(av.position.x-stepListener.position.x,av.position.z-stepListener.position.z);vol=loud*Math.max(0,1-d/range);if(vol<.02)return} // other players get quieter with distance
  try{
-  if(stepCtx.state!=='running'){stepCtx.resume();return} // still blocked: skip instead of queueing steps that would all play at once
+  if(stepCtx.state!=='running'){stepCtx.resume();return} // still blocked: skip instead of queueing sounds that would all play at once
   const s=stepCtx.createBufferSource(),g=stepCtx.createGain();
-  s.buffer=stepBuf;s.playbackRate.value=.93+Math.random()*.14;g.gain.value=vol; // tiny pitch change so it does not sound like a machine
+  s.buffer=buf;s.playbackRate.value=1-vary+Math.random()*2*vary;g.gain.value=vol; // tiny pitch change so it does not sound like a machine
   s.connect(g);g.connect(sfxGain);s.start();
  }catch(e){}
 }
+const footstep=av=>sfxPlay(stepBuf,av,STEP_VOL,STEP_RANGE,.07);
+function sfx(name,av){const k=name==='rifle'||name==='shotgun'?'gun':name;sfxPlay(sfxBuf[name],av,SFX_LOUD[k]||.5,SFX_RANGE[k]||60,.05)}
 // R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
 const SWING=.65// how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
 function animateAvatar(av,dt,moving,onGround){
@@ -841,7 +865,7 @@ function play(host,world,opt){
   if(info.side&&ml>0&&grounded&&Math.hypot(pos.x-ox,pos.z-oz)<Math.hypot(dx,dz)*.6){ // walk up small steps
    const t=new T.Vector3(ox+dx,oy+1.3,oz+dz);if(!blocked(t)){pos.copy(t);vy=0}
   }
-  if(!menuOpen&&keys.Space&&grounded){vy=ST.jump;grounded=false}
+  if(!menuOpen&&keys.Space&&grounded){vy=ST.jump;grounded=false;sfx('jump',av);if(net)net.send({ev:'jump'})}
   vy=Math.max(-150,vy-ST.gravity*dt);pos.y+=vy*dt;resolve(pos,info);
   grounded=false;
   if(info.up&&vy<=0){vy=0;grounded=true}
@@ -875,8 +899,8 @@ function play(host,world,opt){
   if('gs' in d){emit('message',d.gs,from);return}
   if(d.hit!==undefined){if(d.hit===opt.you&&canHurt(from))hurtMe(d.d,from);return}
   if(d.team!==undefined){const i=Math.round(+d.team);if(net.teams&&TM&&i>=0&&i<TM.list.length){net.teams[from]=i;const r=remotes.get(from);if(r)retag(r.g,from,(net.tiers&&net.tiers[from])||'',!!(net.founders&&net.founders[from]),teamCol(i))}return}
-  if(d.ko!==undefined){if(d.ko===opt.you)toast('You eliminated '+from+'!');return}
-  if(d.ev){const r=remotes.get(from);if(!r)return;if(d.ev==='swing')r.g.userData.swing=.32;else if(d.ev==='shot'){r.g.userData.kick=.4;const a=vec(d.a),b=vec(d.b);if(a&&b)tracer(new T.Vector3(a[0],a[1],a[2]),new T.Vector3(b[0],b[1],b[2]),true)}return}
+  if(d.ko!==undefined){const rk=remotes.get(from);if(rk)sfx('death',rk.g);if(d.ko===opt.you)toast('You eliminated '+from+'!');return}
+  if(d.ev){const r=remotes.get(from);if(!r)return;if(d.ev==='swing'){r.g.userData.swing=.32;sfx('swing',r.g)}else if(d.ev==='jump')sfx('jump',r.g);else if(d.ev==='shot'){r.g.userData.kick=.4;sfx(GUNSND[d.w]||'gun',r.g);const a=vec(d.a),b=vec(d.b);if(a&&b)tracer(new T.Vector3(a[0],a[1],a[2]),new T.Vector3(b[0],b[1],b[2]),true)}return}
   const x=+d.x,y=+d.y,z=+d.z,rr=+d.r;if(!(isFinite(x)&&isFinite(y)&&isFinite(z)&&isFinite(rr)))return;
   let o=remotes.get(from);
   if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);{const tg=nameTag(T,from,(net.tiers&&net.tiers[from])||'',!!(net.founders&&net.founders[from]),teamCol(net.teams&&net.teams[from]));g.userData.tag=tg;g.add(tg)}g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
@@ -899,15 +923,15 @@ function play(host,world,opt){
  }
  function refreshHot(){if(!hot)return;hot.innerHTML='';inv.forEach((id,i)=>{const b=el('button','wsslot'+(i===slot?' sel':''),(i+1)+' '+WEAPONS[id].name);b.type='button';b.onclick=()=>selectSlot(i);hot.appendChild(b)})}
  function updHp(){if(!hpFill)return;hpFill.style.width=(hp/maxHp*100)+'%';hpFill.classList.toggle('low',hp<maxHp*.3);hpTxt.textContent=Math.ceil(hp)}
- function updateHold(){
+ function updateHold(snd){
   const R=av.userData.rig;if(wm){R.ra.remove(wm);wm=null}
   const id=heldId();av.userData.hold=id?(WEAPONS[id].melee?'sword':'gun'):'';
-  if(id){wm=makeWeapon(T,id);R.ra.add(wm)}
+  if(id){wm=makeWeapon(T,id);R.ra.add(wm);if(snd&&WEAPONS[id].melee)sfx('draw',av)} // pulling the sword out
  }
- function selectSlot(i){if(!combat||dead||i<0||i>=inv.length)return;slot=slot===i?-1:i;updateHold();refreshHot();sendState(true);cv.focus({preventScroll:true})}
+ function selectSlot(i){if(!combat||dead||i<0||i>=inv.length)return;slot=slot===i?-1:i;updateHold(true);refreshHot();sendState(true);cv.focus({preventScroll:true})}
  function give(id,quiet){
   if(!WEAPONS[id])return;enableCombat();if(inv.includes(id))return;
-  inv.push(id);if(slot<0)slot=inv.length-1;updateHold();refreshHot();sendState(true);
+  inv.push(id);if(slot<0)slot=inv.length-1;updateHold(!quiet);refreshHot();sendState(true);
   if(!quiet)toast('You got the '+WEAPONS[id].name+'! Press '+inv.length+' to switch, then F or click to use it.');
  }
  function retag(g,name,tier,founder,color){const old=g.userData.tag;if(old){g.remove(old);if(old.material){if(old.material.map)old.material.map.dispose();old.material.dispose()}}const tg=nameTag(T,name,tier,founder,color);g.userData.tag=tg;g.add(tg)}
@@ -925,14 +949,14 @@ function play(host,world,opt){
   if(hp<=0)die(by);
  }
  function die(by){
-  dead=true;inv.length=0;slot=-1;updateHold();refreshHot();sendState(true);if(net)net.send({ko:by||''});
+  dead=true;sfx('death',av);inv.length=0;slot=-1;updateHold();refreshHot();sendState(true);if(net)net.send({ko:by||''});
   toast(by?by+' eliminated you.':'You were eliminated.');
   const fx=H.fx;if(fx){for(const s of fx.save){s.c.position.copy(s.p);s.c.rotation.copy(s.r)}for(const e of fx.extra)av.remove(e.m);av.rotation.z=0;H.fx=null}
   injure(3);
  }
  function revive(){hp=maxHp;dead=false;inv.length=0;slot=-1;for(const id of ST.loadout)if(WEAPONS[id])inv.push(id);if(inv.length)slot=0;updateHold();refreshHot();updHp();sendState(true)}
  function setRemoteWeapon(o,w){
-  if(o.w===w)return;o.w=w;const R=o.g.userData.rig;if(o.wm){R.ra.remove(o.wm);o.wm=null}
+  if(o.w===w)return;const prevW=o.w;o.w=w;if(prevW!==undefined&&WEAPONS[w]&&WEAPONS[w].melee)sfx('draw',o.g);const R=o.g.userData.rig;if(o.wm){R.ra.remove(o.wm);o.wm=null}
   if(WEAPONS[w]){o.wm=makeWeapon(T,w);R.ra.add(o.wm);o.g.userData.hold=WEAPONS[w].melee?'sword':'gun'}else o.g.userData.hold='';
  }
  const sendHit=(n,dmg,id)=>{if(net)net.send({hit:n,d:Math.min(60,Math.round(dmg)),w:id});const o=remotes.get(n);if(o)o.flash=.16};
@@ -965,7 +989,7 @@ function play(host,world,opt){
   if(W.melee)swing(W,id);else shoot(W,id);
  }
  function swing(W,id){
-  av.userData.swing=.32;if(net)net.send({ev:'swing'});
+  av.userData.swing=.32;sfx('swing',av);if(net)net.send({ev:'swing'});
   H.timers.push(setTimeout(()=>{
    if(dead||H.killed)return;
    const fx=Math.sin(face),fz=Math.cos(face),inArc=(dx,dz,d)=>d<1.6||(dx*fx+dz*fz)/d>.34;
@@ -987,7 +1011,7 @@ function play(host,world,opt){
    if(r.kind==='player')hurt.set(r.name,(hurt.get(r.name)||0)+W.dmg);else if(r.kind==='part')tg.set(r.it,(tg.get(r.it)||0)+W.dmg);
   }
   for(const [n,d] of hurt)sendHit(n,d,id);for(const [it,d] of tg)damageTarget(it,d);
-  av.userData.kick=.4;if(net)net.send({ev:'shot',a:[+muzzle.x.toFixed(1),+muzzle.y.toFixed(1),+muzzle.z.toFixed(1)],b:[+lastEnd.x.toFixed(1),+lastEnd.y.toFixed(1),+lastEnd.z.toFixed(1)]});
+  av.userData.kick=.4;sfx(GUNSND[id]||'gun',av);if(net)net.send({ev:'shot',w:id,a:[+muzzle.x.toFixed(1),+muzzle.y.toFixed(1),+muzzle.z.toFixed(1)],b:[+lastEnd.x.toFixed(1),+lastEnd.y.toFixed(1),+lastEnd.z.toFixed(1)]});
  }
  lis(cv,'pointerdown',e=>{if(e.button===0)clk={x:e.clientX,y:e.clientY,t:performance.now()}});
  lis(cv,'pointerup',e=>{if(clk&&e.button===0&&Math.hypot(e.clientX-clk.x,e.clientY-clk.y)<6&&performance.now()-clk.t<400)attack(true);clk=null});
@@ -1148,7 +1172,7 @@ function play(host,world,opt){
    else if(m.c==='ui'&&ui){const n=ui.getElementById(String(m.id));if(n)n.textContent=String(m.t).slice(0,500)}
    else if(m.c==='fx'&&!H.killed)injure(+m.n);
    else if(m.c==='kill'&&!H.killed){ // the character bursts apart, then the player is removed
-    H.killed=true;const why=String(m.t||'You were eliminated.').slice(0,150),bits=av.children.map(c=>({c,v:[(Math.random()-.5)*.9,Math.random()*.7+.2,(Math.random()-.5)*.9]}));
+    H.killed=true;sfx('death',av);const why=String(m.t||'You were eliminated.').slice(0,150),bits=av.children.map(c=>({c,v:[(Math.random()-.5)*.9,Math.random()*.7+.2,(Math.random()-.5)*.9]}));
     H.timers.push(setInterval(()=>{for(const b of bits){b.c.position.x+=b.v[0];b.c.position.y+=b.v[1];b.c.position.z+=b.v[2];b.v[1]-=.05;b.c.rotation.x+=.3;b.c.rotation.z+=.2}},33));
     H.timers.push(setTimeout(()=>{stopPlay(true);window.dispatchEvent(new CustomEvent('gb:kicked',{detail:why}))},1500));
    }

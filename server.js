@@ -16,7 +16,7 @@ let t=null;const save=()=>{clearTimeout(t);t=setTimeout(()=>{try{fs.writeFileSyn
  if(db.nextId!==top+1){db.nextId=top+1;changed=true}
  if(changed)save();
 })();
-const STATIC={'/':'index.html','/index.html':'index.html','/style.css':'style.css','/app.js':'app.js','/workshop.js':'workshop.js','/workshop.css':'workshop.css','/logo.png':'logo.png','/face.png':'face.png','/walk.mp3':'walk.mp3'};
+const STATIC={'/':'index.html','/index.html':'index.html','/style.css':'style.css','/app.js':'app.js','/workshop.js':'workshop.js','/workshop.css':'workshop.css','/logo.png':'logo.png','/face.png':'face.png','/walk.mp3':'walk.mp3','/sword-draw.mp3':'sword-draw.mp3','/sword-swing.mp3':'sword-swing.mp3','/gun.mp3':'gun.mp3','/jump.mp3':'jump.mp3','/death.mp3':'death.mp3'};
 const MIME={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',png:'image/png',mp3:'audio/mpeg'};
 const hits=new Map();
 function limited(ip,key,max,ms){const k=ip+key,n=Date.now(),a=(hits.get(k)||[]).filter(x=>n-x<ms);a.push(n);hits.set(k,a);return a.length>max}
