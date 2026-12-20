@@ -163,7 +163,7 @@ async shop(){
   :none('Log in to earn Keyz and join the Keystone Society.')+`<p><a class="btn small" href="#login">Log in</a> <a class="btn small" href="#signup">Sign up</a></p>`;
  const cards=order.map((t,i)=>{
   const T=k.shop[t],price=T.price-(have>=0?k.shop[own].price:0),sym='a '+t+' keystone symbol next to your name on your profile and in games';
-  const perks=[t==='gold'?'A gold star keystone symbol, different from the others in games':cap(t)+' keystone symbol next to your name on your profile and in games'].concat(T.bonus?[Math.round(T.bonus*100)+'% more Keyz every day']:[]);
+  const perks=[t==='gold'?'A gold star keystone symbol, different from the others in games':cap(t)+' keystone symbol next to your name on your profile and in games'].concat([T.mult+'x Keyz every day'],T.games<(k.base||3)?['Full daily reward after only '+T.games+(T.games===1?' game':' games')]:[]);
   let act;
   if(!user)act='<a class="btn small" href="#login">Log in to buy</a>';
   else if(i===have)act='<b>You own this hat</b>';

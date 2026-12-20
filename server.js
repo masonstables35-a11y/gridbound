@@ -101,12 +101,13 @@ const isFounder=u=>!!u&&(u.created||0)<FOUNDER_BEFORE;
 const self=u=>({name:u.name,id:u.id,joined:u.created,owner:isOwner(u),staff:isStaff(u),kid:isKid(u),keyz:u.keyz||0,tier:u.keystone||'',founder:isFounder(u)});
 // ---- Keyz (free currency) and the Keystone Society (one-time hats bought with Keyz) ----
 const KEYZ_DAILY=15,KEYZ_GAMES=3,KEYZ_SECS=300; // 15 Keyz a day for playing 3 different games for 5 minutes each
-const KEYSTONE={bronze:{price:150,bonus:0},silver:{price:500,bonus:.15},gold:{price:1000,bonus:.30}}; // the Gold price is a guess: change it here
+const KEYSTONE={bronze:{price:150,mult:1.5,games:3},silver:{price:500,mult:2,games:2},gold:{price:1000,mult:3,games:1}}; // mult: times the daily Keyz. games: different games needed for the full daily amount. The Gold price is a guess: change it here
 const TIERS=Object.keys(KEYSTONE),cap=x=>x[0].toUpperCase()+x.slice(1);
 const utcDay=()=>new Date().toISOString().slice(0,10);
-const keyzDaily=u=>Math.floor(KEYZ_DAILY*(1+((KEYSTONE[u.keystone]||{}).bonus||0))); // Bronze 15, Silver 17, Gold 19
+const keyzDaily=u=>Math.floor(KEYZ_DAILY*((KEYSTONE[u.keystone]||{}).mult||1)); // no hat 15, Bronze 22, Silver 30, Gold 45
+const keyzNeed=u=>(KEYSTONE[u.keystone]||{}).games||KEYZ_GAMES; // games needed today: 3, or 3 / 2 / 1 with a Bronze / Silver / Gold hat
 function keyzToday(u){const d=utcDay();if(!u.kz||u.kz.day!==d)u.kz={day:d,secs:{},paid:false};return u.kz}
-const keyzInfo=u=>{const kz=keyzToday(u);return {keyz:u.keyz||0,tier:u.keystone||'',daily:keyzDaily(u),games:Math.min(KEYZ_GAMES,Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length),need:KEYZ_GAMES,mins:KEYZ_SECS/60,paid:kz.paid,shop:KEYSTONE}};
+const keyzInfo=u=>{const kz=keyzToday(u);return {keyz:u.keyz||0,tier:u.keystone||'',daily:keyzDaily(u),games:Math.min(keyzNeed(u),Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length),need:keyzNeed(u),base:KEYZ_GAMES,mins:KEYZ_SECS/60,paid:kz.paid,shop:KEYSTONE}};
 const banText=b=>(b.until?'until '+new Date(b.until).toUTCString():'permanently')+(b.reason?'. Reason: '+b.reason:'');
 function parseDur(s){s=String(s||'').toLowerCase().trim();if(s==='perm'||s==='permanent'||s==='forever')return 0;const m=s.match(/^(\d{1,4})([mhdw])$/);if(!m)return null;const ms=+m[1]*{m:60000,h:3600000,d:86400000,w:604800000}[m[2]];return ms>0?Date.now()+ms:null}
 const logMod=(by,action,target,detail)=>{db.modlog.push({at:Date.now(),by,action,target:target||'',detail:detail||''});if(db.modlog.length>300)db.modlog.splice(0,db.modlog.length-300)};
@@ -263,7 +264,7 @@ async function api(req,res,p,url){
     const reports=db.reports.filter(r=>String(r.type==='game'?r.owner:r.target).toLowerCase()===k).slice(-15).reverse().map(r=>({type:r.type,about:r.type==='game'?r.target:'',by:r.by,reason:r.reason,details:r.details,status:r.status,at:r.at}));
     const history=db.modlog.filter(l=>String(l.target).toLowerCase()===k).slice(-30).reverse();
     return send(res,200,{player:{name:t.name,id:t.id,joined:t.created,born:t.born,kid:isKid(t),role:isOwner(t)?'Owner':isMod(t)?'Moderator':'',online:Date.now()-ls<30000,lastSeen:ls,
-     keyz:t.keyz||0,tier:t.keystone||'',tierAt:t.keystoneAt||0,daily:keyzDaily(t),today:{games:kz?Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length:0,need:KEYZ_GAMES,paid:!!(kz&&kz.paid)},
+     keyz:t.keyz||0,tier:t.keystone||'',tierAt:t.keystoneAt||0,daily:keyzDaily(t),today:{games:kz?Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length:0,need:keyzNeed(t),paid:!!(kz&&kz.paid)},
      friends:t.friends||[],ban:ban?{reason:ban.reason||'',until:ban.until||0,by:ban.by||''}:null,
      created:db.games.filter(g=>g.by===t.name).map(g=>({id:g.id,name:g.name,plays:g.plays||0})),
      played,reports,history,chat:(db.gchat||[]).filter(x=>x.from.toLowerCase()===k).slice(-100).reverse()}},{'Cache-Control':'no-store'});
@@ -387,7 +388,7 @@ async function api(req,res,p,url){
    const gap=e.last?(n-e.last)/1000:0;if(gap>=5)e.secs+=Math.min(gap,35);e.last=n;
    let earned=0;
    if(gap>=5&&gap<=45&&g.by!==u.name){const kz=keyzToday(u);kz.secs[g.id]=(kz.secs[g.id]||0)+gap;
-    if(!kz.paid&&Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length>=KEYZ_GAMES){kz.paid=true;earned=keyzDaily(u);u.keyz=(u.keyz||0)+earned}}
+    if(!kz.paid&&Object.values(kz.secs).filter(x=>x>=KEYZ_SECS).length>=keyzNeed(u)){kz.paid=true;earned=keyzDaily(u);u.keyz=(u.keyz||0)+earned}}
    save();
    return send(res,200,{ok:1,earned,keyz:u.keyz||0});
   }
