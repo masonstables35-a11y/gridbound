@@ -693,7 +693,7 @@ function sfxPlay(buf,av,loud,range,vary){
 const footstep=av=>sfxPlay(stepBuf,av,STEP_VOL,STEP_RANGE,.07);
 function sfx(name,av){const k=name==='rifle'||name==='shotgun'?'gun':name;sfxPlay(sfxBuf[name],av,SFX_LOUD[k]||.5,SFX_RANGE[k]||60,.05)}
 // R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
-const SWING=.65// how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
+const SWING=.65; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
 function animateAvatar(av,dt,moving,onGround){
  const R=av.userData.rig;if(!R)return;
  dt=Math.min(Math.max(dt,0),.1);const k=Math.min(1,dt*12);
@@ -816,8 +816,9 @@ function play(host,world,opt){
  try{const fs=host.requestFullscreen&&host.requestFullscreen();if(fs&&fs.catch)fs.catch(()=>{})}catch(e){}
  const cv=el('canvas');cv.tabIndex=0;cv.setAttribute('aria-label','Game');host.appendChild(cv);
  const ov=el('div','wsl');ov.setAttribute('role','status');ov.setAttribute('aria-live','polite');host.appendChild(ov);
- const hud=el('div','wsp-hud'),mb=el('button','ws-btn','Menu'),lb=el('button','ws-btn','Leaderboard'),hint=el('span','wsp-hint','Move: W A S D. Jump: Space. Look: drag. Zoom: wheel. Menu: Esc.');
- mb.type=lb.type='button';mb.title='Open the menu (Esc)';hint.style.visibility='hidden';hud.append(mb,hint,lb);host.appendChild(hud);
+ const hud=el('div','wsp-hud'),mb=el('button','wsu-menu'),hint=el('div','wsu-hint','Press ESC to open the menu.');
+ {const ic=el('span','wsu-burger');ic.append(el('i'),el('i'),el('i'));mb.append(ic,el('span','','Menu'))}
+ mb.type='button';mb.title='Open the menu (Esc)';hint.style.visibility='hidden';hud.append(mb,hint);host.appendChild(hud);
  const r=new T.WebGLRenderer({canvas:cv,antialias:true});r.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
  r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;
  const ST=gameSettings(world&&world.settings),sc=new T.Scene();sc.background=new T.Color(ST.sky);sc.fog=new T.Fog(new T.Color(ST.sky),200,600);
@@ -876,7 +877,7 @@ function play(host,world,opt){
  const lis=(t,e,f,o)=>{t.addEventListener(e,f,o);H.ls.push([t,e,f,o])};
  lis(window,'keydown',e=>{if(wOpen){wheelKey(e);return}const t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT')return;
   if(e.code==='Escape'){e.preventDefault();toggleMenu();return}
-  if(e.code==='Enter'&&net&&!menuOpen){e.preventDefault();openChat();return}
+  if((e.code==='Enter'||e.key==='/')&&net&&!menuOpen){e.preventDefault();openChat();return}
   if(menuOpen)return;
   if(!e.repeat){if(/^Digit[1-9]$/.test(e.code))selectSlot(+e.code.slice(5)-1);else if(e.code==='KeyF')attack(true)}
   keys[e.code]=1;if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()});
@@ -906,8 +907,8 @@ function play(host,world,opt){
   if(!o){const g=makeAvatar(T,0xff8a3d,0xffd23f);{const tg=nameTag(T,from,(net.tiers&&net.tiers[from])||'',!!(net.founders&&net.founders[from]),teamCol(net.teams&&net.teams[from]));g.userData.tag=tg;g.add(tg)}g.position.set(x,y,z);sc.add(g);o={g,t:[x,y,z],r:rr};remotes.set(from,o)}
   o.t=[clamp(x,-5000,5000),clamp(y,-1000,5000),clamp(z,-5000,5000)];o.r=rr;if('w' in d)setRemoteWeapon(o,String(d.w||''));
  };
- const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true);emit('join',n)};
- const onLeave=n=>{names=names.filter(x=>x!==n);const o=remotes.get(n);if(o){clearBubble(o.g);sc.remove(o.g);remotes.delete(n)}};
+ const onJoin=n=>{if(!names.includes(n))names.push(n);sendState(true);emit('join',n);if(typeof renderPlayers==='function')renderPlayers()};
+ const onLeave=n=>{names=names.filter(x=>x!==n);if(typeof renderPlayers==='function')setTimeout(renderPlayers,0);const o=remotes.get(n);if(o){clearBubble(o.g);sc.remove(o.g);remotes.delete(n)}};
 
  // ---- combat: weapons, health and teams ----
  let combat=false,hp=100,dead=false,lastHit=0,nextAtk=0,slot=-1,clk=null,trG=null,trM=null,trS=null;
@@ -1018,32 +1019,35 @@ function play(host,world,opt){
 
  // chat (only on live servers): Enter opens the box, Enter sends, Esc cancels
  let cl=null,ci=null;
- if(net){
-  hint.textContent+=' Chat: Enter.';
-  cl=el('div','wsc');cl.setAttribute('aria-live','polite');host.appendChild(cl);
-  { // everyone types; the server filters chat for players under 13
-   ci=el('input','wsc-in');ci.type='text';ci.maxLength=200;ci.hidden=true;ci.placeholder=net.kid?'Type a message (chat is filtered)':'Type a message and press Enter';ci.setAttribute('aria-label','Chat message');host.appendChild(ci);
-   ci.onkeydown=e=>{
-    e.stopPropagation();
-    if(e.key==='Enter'){const t=ci.value.trim();if(t&&net.chat)net.chat(t);ci.value='';closeChat()}
-    else if(e.key==='Escape'){ci.value='';closeChat()}
-   };
-  }
+ const blockedSet=new Set(); // players you blocked: their chat is hidden
+ if(opt.you&&opt.you!=='Guest')fetch('/api/blocks').then(r=>r.json()).then(j=>{for(const n of (j.blocked||[]))blockedSet.add(String(n).toLowerCase())}).catch(()=>{});
+ if(net){ // chat box in the bottom-left corner; the server filters chat for players under 13
+  const cw=el('div','wsu-chat');cl=el('div','wsc');cl.setAttribute('aria-live','polite');
+  ci=el('input','wsc-in');ci.type='text';ci.maxLength=200;ci.placeholder=net.kid?'Chat is filtered. Click here or press /':'To chat click here or press /';ci.setAttribute('aria-label','Chat message');
+  ci.onfocus=()=>{for(const k in keys)delete keys[k]};
+  ci.onkeydown=e=>{
+   e.stopPropagation();
+   if(e.key==='Enter'){const t=ci.value.trim();if(t&&net.chat)net.chat(t);ci.value='';closeChat()}
+   else if(e.key==='Escape'){ci.value='';closeChat()}
+  };
+  cw.append(cl,ci);host.appendChild(cw);
+  cl.appendChild(el('p','sys','Welcome to GRIDBOUND!'));
  }
  // chat wheel (under-13s): scroll or use Up/Down, Enter sends one of the server's fixed phrases
  let wq=null,wi=0,wOpen=false;
  function openWheel(){if(H.wheel)H.wheel.open()}
  function closeWheel(){if(H.wheel)H.wheel.close()}
  function wheelKey(e){if(H.wheel)H.wheel.key(e)}
- function openChat(){if(menuOpen)return;if(!ci)return;for(const k in keys)delete keys[k];ci.hidden=false;cl.classList.add('open');ci.focus()}
- function closeChat(){if(!ci)return;ci.hidden=true;cl.classList.remove('open');cv.focus({preventScroll:true})}
+ function openChat(){if(menuOpen)return;if(!ci)return;for(const k in keys)delete keys[k];ci.focus()}
+ function closeChat(){if(!ci)return;ci.blur();cv.focus({preventScroll:true})}
  const bubs=new Map(); // speech bubbles above heads: group -> {s,exp}
  function clearBubble(g){const b=bubs.get(g);if(!b)return;g.remove(b.s);b.s.material.map.dispose();b.s.material.dispose();bubs.delete(g)}
  function showBubble(g,text){if(!g)return;clearBubble(g);const s=makeBubble(T,text);g.add(s);bubs.set(g,{s,exp:performance.now()+Math.min(9000,4000+String(text).length*70)})}
  const onChat=(from,text)=>{
+  if(blockedSet.has(String(from).toLowerCase()))return; // you blocked them
   showBubble(from===opt.you?av:(remotes.get(from)||{}).g,text);
   if(!cl)return;
-  const p=el('p','new');p.appendChild(el('b','',from+': '));p.appendChild(document.createTextNode(String(text).slice(0,200)));
+  const p=el('p','new');p.dataset.from=String(from).toLowerCase();p.appendChild(el('b','',from+': '));p.appendChild(document.createTextNode(String(text).slice(0,200)));
   cl.appendChild(p);while(cl.children.length>40)cl.firstChild.remove();cl.scrollTop=cl.scrollHeight;
   H.timers.push(setTimeout(()=>p.classList.add('old'),12000));
  };
@@ -1060,29 +1064,50 @@ function play(host,world,opt){
   const sh=()=>{so.textContent=+si.value?si.value+'%':'Off'};sh();si.oninput=()=>{audSet(k,si.value/100);sh()};
   sw.append(sl,so,si);card.appendChild(sw)}
  mbtn('Leave game',()=>stopPlay());
+ card.appendChild(el('p','wsm-ver','Move: W A S D. Jump: Space. Look: drag. Zoom: wheel.'+(net?' Chat: /':'')));
  card.appendChild(el('p','wsm-ver','Workshop build '+BUILD));
  menu.appendChild(card);host.appendChild(menu);
  function toggleMenu(v){
-  menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;if(menuOpen){closeChat();closeWheel()}
+  menuOpen=v==null?!menuOpen:v;menu.hidden=!menuOpen;if(menuOpen){closeChat();closeWheel();closePm()}
   if(menuOpen&&net)plist.textContent='On this server ('+names.length+'): '+names.join(', ');
   if(menuOpen){for(const k in keys)delete keys[k];card.querySelector('button').focus()}else cv.focus({preventScroll:true});
  }
  mb.onclick=()=>toggleMenu();
- const bp=el('div','wslb');bp.hidden=true;host.appendChild(bp);let bOpen=false;
+// Players panel (top-right): everyone on this server and how long they have played this game. Click a name to add a friend or block them.
+ const bp=el('div','wsu-players'),pHead=el('div','wsu-ph'),pList=el('div','wsu-list');pHead.append(el('b','','Players'),el('b','','Time played'));bp.append(pHead,pList);host.appendChild(bp);
  const fmt=s=>s>=3600?Math.floor(s/3600)+'h '+Math.floor(s%3600/60)+'m':s>=60?Math.floor(s/60)+'m':Math.round(s)+'s';
- async function loadBoard(){
-  const note=t=>el('p','wslb-note',t);
-  if(!opt.gameId){bp.replaceChildren(el('h3','','Leaderboard'),note('Publish this game to give it a leaderboard.'));return}
-  try{
-   const j=await (await fetch('/api/games/'+opt.gameId+'/leaderboard')).json();if(H.dead)return;
-   const kids=[el('h3','','Leaderboard: time played')];
-   if(!j.board||!j.board.length)kids.push(note('No one is on the board yet. Log in and play to get on it.'));
-   else{const ol=el('ol');j.board.forEach(x=>{const li=el('li',x.name===opt.you?'me':'');li.appendChild(el('span','',x.name));li.appendChild(el('b','',fmt(x.secs)));ol.appendChild(li)});kids.push(ol)}
-   if(!opt.you||opt.you==='Guest')kids.push(note('Log in to appear on the leaderboard.'));
-   bp.replaceChildren(...kids);
-  }catch(e){if(!H.dead)bp.replaceChildren(el('h3','','Leaderboard'),note('Could not load the leaderboard.'))}
+ let times={},pm=null;
+ const who=()=>{const l=net?names.slice():[];const me=opt.you||'Guest';if(!l.includes(me))l.unshift(me);return l};
+ function renderPlayers(){
+  const l=who();l.sort((a,c)=>((times[c]||0)-(times[a]||0))||a.localeCompare(c));
+  pList.replaceChildren(...l.map(n=>{const row=el('button','wsu-row'+(n===opt.you?' me':'')),nm=el('span','wsu-nm',n);row.type='button';row.append(nm,el('span','',times[n]!=null?fmt(times[n]):'-'));if(n!==opt.you){row.title='Click for options';row.onclick=()=>openPm(n,row)}return row}));
  }
- lb.onclick=()=>{bOpen=!bOpen;bp.hidden=!bOpen;clearInterval(H.bt);if(bOpen){loadBoard();H.bt=setInterval(loadBoard,15000)}};
+ async function loadTimes(){
+  if(!opt.gameId)return;
+  const q=who().filter(n=>n&&n!=='Guest').slice(0,30);if(!q.length)return;
+  try{const j=await (await fetch('/api/games/'+opt.gameId+'/leaderboard?names='+encodeURIComponent(q.join(',')))).json();if(H.dead)return;times=j.times||{};renderPlayers()}catch(e){}
+ }
+ function closePm(){if(pm){pm.remove();pm=null}}
+ function openPm(name,anchor){
+  closePm();pm=el('div','wsu-pm');pm.appendChild(el('b','',name));
+  const logged=!!opt.you&&opt.you!=='Guest',post=(url,body)=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(async r=>{const j=await r.json().catch(()=>({}));return{ok:r.ok,error:j.error}});
+  if(!logged)pm.appendChild(el('p','wsu-pmn','Log in to add friends or block players.'));
+  else{
+   const add=el('button','wsu-pmb','Add Friend'),blk=el('button','wsu-pmb','Block');add.type=blk.type='button';
+   add.onclick=async()=>{add.disabled=true;let r;try{r=await post('/api/friends',{name})}catch(e){r={ok:false}}toast(r.ok?'Friend request sent to '+name+'. You will be friends once they add you back.':(r.error||'Could not add that friend.'));closePm()};
+   blk.onclick=()=>{
+    const yes=el('button','wsu-pmb red','Block'),no=el('button','wsu-pmb','Cancel');yes.type=no.type='button';no.onclick=closePm;
+    yes.onclick=async()=>{yes.disabled=true;let r;try{r=await post('/api/blocks',{name})}catch(e){r={ok:false}}
+     if(r.ok){blockedSet.add(name.toLowerCase());if(cl)for(const p of [...cl.children])if(p.dataset.from===name.toLowerCase())p.remove();toast(name+' is blocked. You can unblock them in Settings.')}else toast(r.error||'Could not block that player.');closePm()};
+    pm.replaceChildren(el('b','',name),el('p','wsu-pmn','Block '+name+'? You will not see their chat, and you will stop being friends.'),yes,no);
+   };
+   pm.append(add,blk);
+  }
+  host.appendChild(pm);const hr=host.getBoundingClientRect(),ar=anchor.getBoundingClientRect();
+  pm.style.top=Math.max(6,Math.min(ar.top-hr.top,hr.height-pm.offsetHeight-6))+'px';pm.style.right=(hr.right-ar.left+8)+'px';
+ }
+ lis(host,'pointerdown',e=>{if(pm&&!pm.contains(e.target)&&!(e.target.closest&&e.target.closest('.wsu-row')))closePm()});
+ renderPlayers();loadTimes();H.bt=setInterval(loadTimes,15000);
  const resize=()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
  H.ro=new ResizeObserver(resize);H.ro.observe(host);resize();
  cv.focus({preventScroll:true});

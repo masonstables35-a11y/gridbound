@@ -32,6 +32,7 @@ const isStaff=u=>isOwner(u)||isMod(u);
 // ---- Players under 13 get the strict chat filter below. Age comes from the birth year given at sign-up. ----
 const isKid=u=>!!u&&new Date().getFullYear()-u.born<13;
 const kidName=n=>isKid(db.users[String(n).toLowerCase()]);
+const hasBlocked=(u,n)=>!!u&&(u.blocked||[]).some(x=>x.toLowerCase()===String(n).toLowerCase()); // has u blocked the player called n?
 // ---- Chat filter bot. Players under 13 can type, but everything they send or receive passes through this strict filter on the server. ----
 const FILTER_ALL=false; // false: only under-13s get the strict filter. true: strong profanity is also starred out for everyone else
 const LEET={'0':'o','1':'i','!':'i','|':'i','3':'e','4':'a','@':'a','5':'s','$':'s','7':'t','8':'b','9':'g','v':'u'};
@@ -376,7 +377,8 @@ async function api(req,res,p,url){
   }
   if(m[2]==='leaderboard'&&M==='GET'){
    const l=Object.values(g.board||{}).sort((a,c)=>c.secs-a.secs).slice(0,10).map(x=>({name:x.name,secs:Math.round(x.secs)}));
-   return send(res,200,{board:l});
+   const times={};for(const n of String(url.searchParams.get('names')||'').split(',').slice(0,30)){const e=(g.board||{})[n.trim().toLowerCase()];if(e)times[e.name]=Math.round(e.secs)} // time played for the players currently on screen
+   return send(res,200,{board:l,times});
   }
   if(m[2]==='ping'&&M==='POST'){ // time played: counted by the server from the gaps between pings, so it can't be faked
    if(!u)return fail(res,401,'Log in to be on the leaderboard.');
@@ -424,21 +426,36 @@ async function api(req,res,p,url){
   }
   if(!m[2]&&M==='DELETE'){if(!u||(u.name!==g.by&&!isStaff(u)))return fail(res,403,'You can only delete your own games.');if(u.name!==g.by)logMod(u.name,'deleted game',g.name,'by '+g.by);db.games=db.games.filter(x=>x!==g);fs.unlink(thumbPath(g.id),()=>{});fs.unlink(musicPath(g.id),()=>{});save();return send(res,200,{ok:1})}
  }
- if(p.startsWith('friends')||p.startsWith('chat')){
+ if(p.startsWith('friends')||p.startsWith('chat')||p.startsWith('blocks')){
   if(!u)return fail(res,401,'Log in first.');
   if(p==='friends'&&M==='GET')return send(res,200,{friends:u.friends.map(n=>({name:n,mutual:mutual(u,n),kid:kidName(n)}))});
   if(p==='friends'&&M==='POST'){
    const o=db.users[String(b.name||'').trim().toLowerCase()];
    if(!o)return fail(res,404,'No user with that username.');
    if(o===u)return fail(res,400,'You cannot add yourself.');
+   if(hasBlocked(o,u.name))return fail(res,400,'You cannot add that player.');
+   if(hasBlocked(u,o.name))return fail(res,400,'You have blocked that player. Unblock them in Settings first.');
    if(u.friends.includes(o.name))return fail(res,400,'Already in your friends list.');
    u.friends.push(o.name);save();return send(res,200,{ok:1});
   }
+  if(p==='blocks'&&M==='GET')return send(res,200,{blocked:(u.blocked||[]).slice()});
+  if(p==='blocks'&&M==='POST'){ // block a player: you no longer see their game chat, and you are no longer friends
+   const o=db.users[String(b.name||'').trim().toLowerCase()];
+   if(!o)return fail(res,404,'No user with that username.');
+   if(o===u)return fail(res,400,'You cannot block yourself.');
+   if(isStaff(o))return fail(res,400,'You cannot block GRIDBOUND staff. Use Report if there is a problem.');
+   u.blocked=u.blocked||[];if(!hasBlocked(u,o.name))u.blocked.push(o.name);
+   u.friends=u.friends.filter(n=>n.toLowerCase()!==o.name.toLowerCase());o.friends=(o.friends||[]).filter(n=>n.toLowerCase()!==u.name.toLowerCase());
+   save();return send(res,200,{ok:1});
+  }
+  m=p.match(/^blocks\/(\w+)$/);
+  if(m&&M==='DELETE'){u.blocked=(u.blocked||[]).filter(n=>n.toLowerCase()!==m[1].toLowerCase());save();return send(res,200,{ok:1})}
   m=p.match(/^friends\/(\w+)$/);
   if(m&&M==='DELETE'){u.friends=u.friends.filter(n=>n.toLowerCase()!==m[1].toLowerCase());save();return send(res,200,{ok:1})}
   m=p.match(/^chat\/(\w+)$/);
   if(m){
    if(isKid(u)||kidName(m[1]))return fail(res,403,'Direct messages are not available when a player is under 13. Use the game chat instead.');
+   if(hasBlocked(u,m[1])||hasBlocked(db.users[m[1].toLowerCase()],u.name))return fail(res,403,'You cannot message that player.');
    if(!mutual(u,m[1]))return fail(res,403,'You can chat once you have both added each other.');
    const k=ckey(u.name,m[1]),l=db.chats[k]=db.chats[k]||[];
    if(M==='GET')return send(res,200,{messages:l.slice(-50)});
@@ -553,7 +570,7 @@ function wsParse(c,room){
    if(c.kid&&kidTxt!==t)sysTo(c,'Some words were hidden by the chat filter.');
    logGameChat(c,room,t); // staff can review recent game chat in the admin panel
    autoModChat(c,room,t);
-   for(const o of room.clients)wsSend(o,{type:'chat',from:c.name,text:c.kid||o.kid?kidTxt:stdTxt});
+   for(const o of room.clients){if(hasBlocked(db.users[String(o.name).toLowerCase()],c.name))continue;wsSend(o,{type:'chat',from:c.name,text:c.kid||o.kid?kidTxt:stdTxt})} // players you blocked never reach you
   }
  }
 }

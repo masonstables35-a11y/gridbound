@@ -179,7 +179,9 @@ async friends(){
   (chatWith?panel('Chat with '+esc(chatWith),`<div class="chat" id="cl"></div><form class="chatform" id="mf"><input type="text" id="mt" maxlength="200" aria-label="Message" autocomplete="off"><button class="btn small">Send</button></form>`):'')},
 async settings(){
  if(!user)return needLogin();
+ const bl=((await api('GET','blocks').catch(()=>({blocked:[]}))).blocked)||[];
  return panel('Settings',`<p>Signed in as <b>${esc(user.name)}</b>.</p><button class="btn" id="out">Log out</button>`)+
+ panel('Blocked players',bl.length?bl.map(n=>`<div class="row"><span class="grow">${esc(n)}</span><button class="btn small" data-unblock="${esc(n)}">Unblock</button></div>`).join(''):none('You have not blocked anyone. In a game, click a player in the Players list to block them.'))+
  panel('Sound',`<div class="form"><div class="wsm-sl"><label for="snMusic">Music</label><span class="wsm-pc" id="snMusicV"></span><input type="range" id="snMusic" min="0" max="100" step="5"></div><div class="wsm-sl"><label for="snSfx">Sound effects (like walking)</label><span class="wsm-pc" id="snSfxV"></span><input type="range" id="snSfx" min="0" max="100" step="5"></div><p class="note">Slide to 0 to turn it off. You can also change this in a game: press Esc to open the menu.</p></div>`)},
 async account(){
  if(!user)return needLogin();
@@ -319,6 +321,7 @@ document.addEventListener('click',async e=>{
   else if(d.host){if(!user){toast('Log in to play with others.');return go('login')}const r=await api('POST','games/'+cur.id+'/servers');await render();join(r.id)}
   else if(d.leave){leave();render()}
   else if(d.chat){chatWith=d.chat;render()}
+  else if(d.unblock){await api('DELETE','blocks/'+encodeURIComponent(d.unblock));toast('Unblocked.');render()}
   else if(d.unf){await api('DELETE','friends/'+encodeURIComponent(d.unf));if(chatWith===d.unf)chatWith=null;render()}
   else if(d.del){if(confirm('Delete this game for everyone? This cannot be undone.')){await api('DELETE','games/'+d.del);toast('Deleted');if(d.stay!==undefined)render(true);else go(cur&&cur.mine?'account':'home')}}
   else if(d.report)reportDialog('Report this game',async(reason,details)=>{await api('POST','games/'+d.report+'/report',{reason,details});toast('Thanks. Staff will review your report.')});

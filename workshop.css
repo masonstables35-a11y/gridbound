@@ -169,3 +169,30 @@ html.wsfs{overflow:hidden}
 .wsm-sl input{grid-column:1/-1;width:100%}
 .wsm-pc{font-size:12px;color:#4a69a5;min-width:2.5em;text-align:right}
 .ws-dlg audio{display:block;margin:6px 0}
+
+/* new in-game layout: Menu top-left, Players top-right, chat bottom-left, hint bottom-right */
+.wsp-hud{left:0;right:0;top:0;bottom:0;display:block}
+.wsu-menu{position:absolute;left:18px;top:18px;pointer-events:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:86px;height:76px;border:0;border-radius:3px;background:rgba(38,86,148,.9);color:#fff;font:bold 17px inherit;font-family:inherit;cursor:pointer;text-shadow:none}
+.wsu-menu:hover{background:rgba(52,108,178,.95)}
+.wsu-burger{display:flex;flex-direction:column;gap:5px}
+.wsu-burger i{display:block;width:34px;height:4px;border-radius:2px;background:#fff}
+.wsu-hint{position:absolute;right:18px;bottom:18px;padding:11px 20px;background:rgba(20,34,52,.72);color:#fff;font-size:18px;font-weight:bold;border-radius:2px;text-shadow:none}
+.wsu-players{position:absolute;right:18px;top:18px;z-index:9;width:clamp(210px,24vw,390px);background:rgba(38,86,148,.9);color:#fff;font-size:17px;border-radius:2px}
+.wsu-ph{display:flex;justify-content:space-between;padding:8px 12px;font-size:18px;border-bottom:1px solid rgba(255,255,255,.22)}
+.wsu-list{max-height:min(46vh,420px);overflow:auto}
+.wsu-row{display:flex;justify-content:space-between;gap:10px;width:calc(100% - 12px);margin:0 6px;padding:9px 6px;border:0;border-bottom:1px solid rgba(255,255,255,.18);background:transparent;color:#fff;font:inherit;font-family:inherit;text-align:left;cursor:pointer}
+.wsu-row:last-child{border-bottom:0}
+.wsu-row:hover{background:rgba(255,255,255,.14)}
+.wsu-row.me{background:rgba(205,218,240,.72);cursor:default}
+.wsu-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsu-pm{position:absolute;z-index:14;width:210px;padding:10px 12px;background:rgba(20,34,52,.96);border:1px solid rgba(255,255,255,.35);border-radius:4px;color:#fff;display:flex;flex-direction:column;gap:6px}
+.wsu-pmn{margin:0;font-size:13px;line-height:1.35}
+.wsu-pmb{border:0;border-radius:4px;background:rgba(52,108,178,.95);color:#fff;font:bold 15px inherit;font-family:inherit;padding:8px 10px;cursor:pointer}
+.wsu-pmb:hover{background:rgba(72,130,205,1)}.wsu-pmb.red{background:#c0392b}.wsu-pmb.red:hover{background:#d4483a}
+.wsu-chat{position:absolute;left:18px;bottom:18px;z-index:9;width:clamp(240px,38vw,640px);background:rgba(0,0,0,.36);color:#fff;font-size:17px;display:flex;flex-direction:column}
+.wsu-chat .wsc{position:static;left:auto;bottom:auto;width:auto;height:clamp(90px,17vh,170px);max-height:none;overflow:auto;pointer-events:auto;font-size:inherit;padding:8px 6px 2px}
+.wsu-chat .wsc p{background:none;padding:2px 8px;border-radius:0;margin:0}
+.wsu-chat .wsc p.old{opacity:1}
+.wsu-chat .wsc-in{position:static;left:auto;bottom:auto;width:100%;z-index:auto;border:0;border-top:1px solid rgba(255,255,255,.28);border-radius:0;background:rgba(0,0,0,.3);color:#fff;padding:10px 12px;font-size:15px}
+.wsu-chat .wsc-in::placeholder{color:rgba(255,255,255,.72)}
+@media (max-width:700px){.wsu-hint{display:none}.wsu-menu{left:8px;top:8px;width:70px;height:62px;font-size:14px}.wsu-burger i{width:26px}.wsu-players{right:8px;top:8px;width:46vw;font-size:13px}.wsu-ph{font-size:14px}.wsu-chat{left:8px;bottom:8px;width:60vw;font-size:14px}}
