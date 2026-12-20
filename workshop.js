@@ -629,6 +629,7 @@ function makeAvatar(T,body,limb){
  return av;
 }
 // R6-style animation: arms and legs swing from the shoulders and hips (opposite arm and leg together), arms sway gently when standing, arms go up in the air
+const SWING=.75; // how far arms and legs swing while walking. 1 is the original size, 0.5 is half as far
 function animateAvatar(av,dt,moving,onGround){
  const R=av.userData.rig;if(!R)return;
  dt=Math.min(Math.max(dt,0),.1);const k=Math.min(1,dt*12);
@@ -637,10 +638,10 @@ function animateAvatar(av,dt,moving,onGround){
  R.air+=(air-R.air)*k;R.walk+=((moving&&!air?1:0)-R.walk)*k;
  if(moving&&!air)R.ph+=dt*9;
  const sw=Math.sin(R.ph),id=Math.sin(R.t*1.7),A=1-R.air,w=R.walk;
- R.la.rotation.x=(sw*w+id*.07*(1-w))*A-2.7*R.air;
- R.ra.rotation.x=(-sw*w-id*.07*(1-w))*A-2.7*R.air;
- R.ll.rotation.x=-sw*.85*w*A+.2*R.air;
- R.rl.rotation.x=sw*.85*w*A-.2*R.air;
+ R.la.rotation.x=(sw*w*SWING+id*.07*(1-w))*A-2.7*R.air;
+ R.ra.rotation.x=(-sw*w*SWING-id*.07*(1-w))*A-2.7*R.air;
+ R.ll.rotation.x=-sw*.85*w*SWING*A+.2*R.air;
+ R.rl.rotation.x=sw*.85*w*SWING*A-.2*R.air;
  R.la.rotation.z=(-.04+id*.03)*(1-w)*A;
  R.ra.rotation.z=(.04-id*.03)*(1-w)*A;
  const u=av.userData,hd=u.hold; // holding a weapon: the right arm takes over
