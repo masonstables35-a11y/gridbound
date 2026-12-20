@@ -1018,7 +1018,7 @@ function play(host,world,opt){
  lis(cv,'pointerup',e=>{if(clk&&e.button===0&&Math.hypot(e.clientX-clk.x,e.clientY-clk.y)<6&&performance.now()-clk.t<400)attack(true);clk=null});
 
  // chat (only on live servers): Enter opens the box, Enter sends, Esc cancels
- let cl=null,ci=null;
+ let cl=null,ci=null,cwEl=null;
  const blockedSet=new Set(); // players you blocked: their chat is hidden
  if(opt.you&&opt.you!=='Guest')fetch('/api/blocks').then(r=>r.json()).then(j=>{for(const n of (j.blocked||[]))blockedSet.add(String(n).toLowerCase())}).catch(()=>{});
  if(net){ // chat box in the bottom-left corner; the server filters chat for players under 13
@@ -1030,14 +1030,15 @@ function play(host,world,opt){
    if(e.key==='Enter'){const t=ci.value.trim();if(t&&net.chat)net.chat(t);ci.value='';closeChat()}
    else if(e.key==='Escape'){ci.value='';closeChat()}
   };
-  cw.append(cl,ci);host.appendChild(cw);
-  cl.appendChild(el('p','sys','Welcome to GRIDBOUND!'));
+  cw.append(cl,ci);host.appendChild(cw);cwEl=cw;
+  cl.appendChild(el('p','sys','Welcome to GRIDBOUND!'));showChat();
  }
  // chat wheel (under-13s): scroll or use Up/Down, Enter sends one of the server's fixed phrases
  let wq=null,wi=0,wOpen=false;
  function openWheel(){if(H.wheel)H.wheel.open()}
  function closeWheel(){if(H.wheel)H.wheel.close()}
  function wheelKey(e){if(H.wheel)H.wheel.key(e)}
+ function showChat(){if(!cwEl)return;cwEl.classList.add('show');clearTimeout(H.cft);H.cft=setTimeout(()=>cwEl.classList.remove('show'),7000)} // the chat box fades away after a few seconds unless you hover it or type
  function openChat(){if(menuOpen)return;if(!ci)return;for(const k in keys)delete keys[k];ci.focus()}
  function closeChat(){if(!ci)return;ci.blur();cv.focus({preventScroll:true})}
  const bubs=new Map(); // speech bubbles above heads: group -> {s,exp}
@@ -1048,7 +1049,7 @@ function play(host,world,opt){
   showBubble(from===opt.you?av:(remotes.get(from)||{}).g,text);
   if(!cl)return;
   const p=el('p','new');p.dataset.from=String(from).toLowerCase();p.appendChild(el('b','',from+': '));p.appendChild(document.createTextNode(String(text).slice(0,200)));
-  cl.appendChild(p);while(cl.children.length>40)cl.firstChild.remove();cl.scrollTop=cl.scrollHeight;
+  cl.appendChild(p);while(cl.children.length>40)cl.firstChild.remove();cl.scrollTop=cl.scrollHeight;showChat();
   H.timers.push(setTimeout(()=>p.classList.add('old'),12000));
  };
 
